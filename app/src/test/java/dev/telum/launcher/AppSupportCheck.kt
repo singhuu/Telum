@@ -4,7 +4,9 @@ package dev.telum.launcher
 fun main() {
     check(AppSupport.isMusic("com.spotify.tv.android"))
     check(AppSupport.isMusic("com.spotify.music"))
+    check(AppSupport.isMusic("com.google.android.youtube.tvmusic"))
     check(AppSupport.isMusic("com.amazon.music.tv"))
+    check(AppSupport.isMusic("tunein.player"))
     check(!AppSupport.isMusic("com.plexapp.android"))
     check(!AppSupport.isMusic("org.smarttube.stable"))
     check(!AppSupport.isMusic("com.stremio.one"))

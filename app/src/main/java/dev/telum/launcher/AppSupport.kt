@@ -13,7 +13,9 @@ data class AppProfile(
 
 /** Exact package aliases, independent of sign-in, subscriptions and network access. */
 object AppSupport {
-    fun isMusic(pkg: String): Boolean = profile(pkg)?.category in setOf("Music", "Music and radio")
+    private val MUSIC_CATEGORIES = setOf("Music", "Music and radio")
+
+    fun isMusic(pkg: String): Boolean = profile(pkg)?.category in MUSIC_CATEGORIES
 
     val profiles: List<AppProfile> = listOf(
         AppProfile("Netflix", listOf("com.netflix.ninja", "com.netflix.mediaclient"), "Streaming", "Films, series and documentaries", 355f, 12f),
