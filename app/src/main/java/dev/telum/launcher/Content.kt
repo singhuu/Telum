@@ -36,6 +36,40 @@ internal fun readArtworkBytes(input: InputStream, limit: Int = 6 * 1024 * 1024):
     }
 }
 
+internal val PROGRAMME_PROJECTION_COLUMNS = arrayOf(
+    "_id",
+    "title",
+    "season_display_number",
+    "episode_display_number",
+    "episode_title",
+    "poster_art_uri",
+    "thumbnail_uri",
+    "poster_art_aspect_ratio",
+    "thumbnail_aspect_ratio",
+    "last_playback_position_millis",
+    "duration_millis",
+    "intent_uri",
+)
+
+internal val WATCH_NEXT_PROJECTION = arrayOf(
+    "package_name",
+    "watch_next_type",
+    "last_engagement_time_utc_millis",
+) + PROGRAMME_PROJECTION_COLUMNS
+
+internal val CHANNELS_PROJECTION = arrayOf(
+    "_id",
+    "package_name",
+    "type",
+    "display_name",
+)
+
+internal val PREVIEW_PROGRAMS_PROJECTION = arrayOf(
+    "channel_id",
+    "browsable",
+    "weight",
+) + PROGRAMME_PROJECTION_COLUMNS
+
 /** One programme an app published for the TV home screen. */
 class Programme(
     /** Stable for the same row: "<table>:<id>". */
@@ -230,6 +264,21 @@ class Content(private val context: Context, private val prefs: Prefs) {
         } catch (_: java.util.concurrent.RejectedExecutionException) {} // closed with the activity
     }
 
+    private class ProgrammeColumns(c: Cursor) {
+        val id = c.getColumnIndex("_id")
+        val title = c.getColumnIndex("title")
+        val season = c.getColumnIndex("season_display_number")
+        val episode = c.getColumnIndex("episode_display_number")
+        val episodeTitle = c.getColumnIndex("episode_title")
+        val poster = c.getColumnIndex("poster_art_uri")
+        val thumb = c.getColumnIndex("thumbnail_uri")
+        val posterAspect = c.getColumnIndex("poster_art_aspect_ratio")
+        val thumbAspect = c.getColumnIndex("thumbnail_aspect_ratio")
+        val position = c.getColumnIndex("last_playback_position_millis")
+        val duration = c.getColumnIndex("duration_millis")
+        val intent = c.getColumnIndex("intent_uri")
+    }
+
     /** Whole tables with no selection: the provider refuses a selection from callers without full access. */
     private fun read(): Map<String, List<Shelf>> {
         val own = context.packageName
@@ -238,13 +287,19 @@ class Content(private val context: Context, private val prefs: Prefs) {
 
         // Watch Next: continue and next-episode rows from the last month, most recent first.
         val next = ArrayList<Pair<Long, Pair<String, Programme>>>()
-        query(TvContract.WatchNextPrograms.CONTENT_URI) { c ->
-            val pkg = c.str("package_name") ?: return@query
-            if (pkg == own) return@query
-            val type = c.long("watch_next_type") ?: return@query
-            val engaged = c.long("last_engagement_time_utc_millis") ?: 0L
-            if ((type == 0L || type == 1L) && now - engaged < MONTH_MS) {
-                programme(c, "wn:${c.long("_id")}")?.let { next += engaged to (pkg to it) }
+        query(TvContract.WatchNextPrograms.CONTENT_URI, WATCH_NEXT_PROJECTION) { c ->
+            val pkgCol = c.getColumnIndex("package_name")
+            val typeCol = c.getColumnIndex("watch_next_type")
+            val engagedCol = c.getColumnIndex("last_engagement_time_utc_millis")
+            val cols = ProgrammeColumns(c)
+            while (c.moveToNext()) {
+                val pkg = c.str(pkgCol) ?: continue
+                if (pkg == own) continue
+                val type = c.long(typeCol) ?: continue
+                val engaged = c.long(engagedCol) ?: 0L
+                if ((type == 0L || type == 1L) && now - engaged < MONTH_MS) {
+                    programme(c, cols, "wn:${c.long(cols.id)}")?.let { next += engaged to (pkg to it) }
+                }
             }
         }
         for ((pkg, items) in next.sortedByDescending { it.first }.map { it.second }.groupBy({ it.first }, { it.second })) {
@@ -254,17 +309,29 @@ class Content(private val context: Context, private val prefs: Prefs) {
         // Preview channels, by their own names.
         class Channel(val pkg: String, val name: String)
         val channels = LinkedHashMap<Long, Channel>()
-        query(TvContract.Channels.CONTENT_URI) { c ->
-            val pkg = c.str("package_name") ?: return@query
-            if (pkg == own || c.str("type") != TvContract.Channels.TYPE_PREVIEW) return@query
-            channels[c.long("_id") ?: return@query] = Channel(pkg, c.str("display_name") ?: "")
+        query(TvContract.Channels.CONTENT_URI, CHANNELS_PROJECTION) { c ->
+            val idCol = c.getColumnIndex("_id")
+            val pkgCol = c.getColumnIndex("package_name")
+            val typeCol = c.getColumnIndex("type")
+            val nameCol = c.getColumnIndex("display_name")
+            while (c.moveToNext()) {
+                val pkg = c.str(pkgCol) ?: continue
+                if (pkg == own || c.str(typeCol) != TvContract.Channels.TYPE_PREVIEW) continue
+                channels[c.long(idCol) ?: continue] = Channel(pkg, c.str(nameCol) ?: "")
+            }
         }
         val byChannel = HashMap<Long, MutableList<Pair<Long, Programme>>>()
-        query(TvContract.PreviewPrograms.CONTENT_URI) { c ->
-            val id = c.long("channel_id") ?: return@query
-            if (id !in channels || c.long("browsable") == 0L) return@query
-            val p = programme(c, "pp:${c.long("_id")}") ?: return@query
-            byChannel.getOrPut(id) { ArrayList() } += (c.long("weight") ?: 0L) to p
+        query(TvContract.PreviewPrograms.CONTENT_URI, PREVIEW_PROGRAMS_PROJECTION) { c ->
+            val channelCol = c.getColumnIndex("channel_id")
+            val browsableCol = c.getColumnIndex("browsable")
+            val weightCol = c.getColumnIndex("weight")
+            val cols = ProgrammeColumns(c)
+            while (c.moveToNext()) {
+                val id = c.long(channelCol) ?: continue
+                if (id !in channels || c.long(browsableCol) == 0L) continue
+                val p = programme(c, cols, "pp:${c.long(cols.id)}") ?: continue
+                byChannel.getOrPut(id) { ArrayList() } += (c.long(weightCol) ?: 0L) to p
+            }
         }
         for ((id, ch) in channels) {
             val items = byChannel[id] ?: continue
@@ -275,34 +342,39 @@ class Content(private val context: Context, private val prefs: Prefs) {
         return out
     }
 
-    private fun query(uri: Uri, row: (Cursor) -> Unit) {
-        context.contentResolver.query(uri, null, null, null, null)?.use { c -> while (c.moveToNext()) row(c) }
+    private fun query(uri: Uri, projection: Array<String>, block: (Cursor) -> Unit) {
+        val cursor = try {
+            context.contentResolver.query(uri, projection, null, null, null)
+        } catch (_: Exception) {
+            null
+        } ?: context.contentResolver.query(uri, null, null, null, null)
+        cursor?.use(block)
     }
 
-    private fun programme(c: Cursor, key: String): Programme? {
-        val title = c.str("title")?.takeIf { it.isNotBlank() } ?: return null
-        val season = c.str("season_display_number")
-        val episode = c.str("episode_display_number")
+    private fun programme(c: Cursor, cols: ProgrammeColumns, key: String): Programme? {
+        val title = c.str(cols.title)?.takeIf { it.isNotBlank() } ?: return null
+        val season = c.str(cols.season)
+        val episode = c.str(cols.episode)
         val number = listOfNotNull(season?.let { "S$it" }, episode?.let { "E$it" }).joinToString(" ")
-        val detail = listOf(number, c.str("episode_title") ?: "").filter { it.isNotBlank() }.joinToString(" · ")
-        val poster = c.str("poster_art_uri")
-        val art = poster ?: c.str("thumbnail_uri")
+        val detail = listOf(number, c.str(cols.episodeTitle) ?: "").filter { it.isNotBlank() }.joinToString(" · ")
+        val poster = c.str(cols.poster)
+        val art = poster ?: c.str(cols.thumb)
         // 4 is 2:3 and 5 the movie-poster shape; Stremio sends posters.
-        val aspect = if (poster != null) c.long("poster_art_aspect_ratio") else c.long("thumbnail_aspect_ratio")
+        val aspect = if (poster != null) c.long(cols.posterAspect) else c.long(cols.thumbAspect)
         return Programme(
             key = key,
             title = title,
             detail = detail,
-            position = c.long("last_playback_position_millis") ?: 0L,
-            duration = c.long("duration_millis") ?: 0L,
+            position = c.long(cols.position) ?: 0L,
+            duration = c.long(cols.duration) ?: 0L,
             art = art,
             portrait = aspect == 4L || aspect == 5L,
-            intent = c.str("intent_uri"),
+            intent = c.str(cols.intent),
         )
     }
 
-    private fun Cursor.str(col: String): String? = getColumnIndex(col).takeIf { it >= 0 && !isNull(it) }?.let { getString(it) }
-    private fun Cursor.long(col: String): Long? = getColumnIndex(col).takeIf { it >= 0 && !isNull(it) }?.let { getLong(it) }
+    private fun Cursor.str(index: Int): String? = if (index >= 0 && !isNull(index)) getString(index) else null
+    private fun Cursor.long(index: Int): Long? = if (index >= 0 && !isNull(index)) getLong(index) else null
 
     // ------------------------------------------------------------------ artwork
 
