@@ -116,12 +116,13 @@ class OnboardingView(
         view.isFocusable = true
         view.isClickable = true
         view.setOnClickListener { if (!transitioning && (!titling || key == "title")) action() }
-        fun paint(focused: Boolean) {
-            view.background = panel(if (focused) Color.rgb(42, 62, 73) else Color.rgb(25, 33, 46),
-                if (focused) ink else if (selected) accent else Color.rgb(52, 62, 78))
+        val stroke = dp(2)
+        val bg = panel(Color.rgb(25, 33, 46), if (selected) accent else Color.rgb(52, 62, 78))
+        view.background = bg
+        view.setOnFocusChangeListener { _, focused ->
+            bg.setColor(if (focused) Color.rgb(42, 62, 73) else Color.rgb(25, 33, 46))
+            bg.setStroke(stroke, if (focused) ink else if (selected) accent else Color.rgb(52, 62, 78))
         }
-        paint(false)
-        view.setOnFocusChangeListener { _, focused -> paint(focused) }
     }
 
     /** One line, as wide as its words: "Continue with Recommended" must never wrap. */
@@ -467,12 +468,13 @@ class OnboardingView(
     }
 
     private fun option(parent: LinearLayout, key: String, title: String, value: String, detail: String,
-                       enabled: Boolean = true, indent: Boolean = false, action: () -> Unit) {
+                       enabled: Boolean = true, indent: Boolean = false, action: () -> Unit): (String) -> Unit {
         val item = row().apply { setPadding(dp(if (indent) 36 else 16), 0, dp(16), 0) }
         item.addView(label(title, if (indent) 15f else 16f, if (indent) muted else ink, if (indent) 600 else 700).apply {
             maxLines = 1
         }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        item.addView(label(value, 14f, accent, 700).apply { maxLines = 1; setPadding(dp(12), 0, 0, 0) })
+        val valueView = label(value, 14f, accent, 700).apply { maxLines = 1; setPadding(dp(12), 0, 0, 0) }
+        item.addView(valueView)
         interactive(item, key) { if (enabled) action() }
         val paint = item.onFocusChangeListener
         item.setOnFocusChangeListener { view, focused ->
@@ -480,9 +482,14 @@ class OnboardingView(
             if (focused) explain(title, detail)
         }
         if (!enabled) item.alpha = .5f
-        item.contentDescription = "$title. $value. $detail${if (enabled) " Press OK to change." else ""}"
+        val setValue: (String) -> Unit = { shown ->
+            valueView.text = shown
+            item.contentDescription = "$title. $shown. $detail${if (enabled) " Press OK to change." else ""}"
+        }
+        setValue(value)
         options += item
         parent.addView(item, LayoutParams(LayoutParams.MATCH_PARENT, dp(46)).apply { bottomMargin = dp(6) })
+        return setValue
     }
 
     private fun note(parent: LinearLayout, text: String) =
@@ -576,13 +583,14 @@ class OnboardingView(
             val auto = rows.any { it.progress }
             val choicesForApp = (if (auto) listOf("auto") else emptyList()) + "off" + rows.map { it.name }.distinct()
             fun current() = prefs.setupRowChoice(app.pkg) ?: if (auto) "auto" else "off"
-            val shown = when (val c = current()) { "auto" -> "Automatic"; "off" -> "Off"; else -> c }
-            option(items, "row:${app.pkg}", app.label, shown,
+            fun labelFor(choice: String) = when (choice) { "auto" -> "Automatic"; "off" -> "Off"; else -> choice }
+            var updateValue: ((String) -> Unit)? = null
+            updateValue = option(items, "row:${app.pkg}", app.label, labelFor(current()),
                 "Choose what ${app.label} shows on Home." + if (auto) " Automatic shows what you're watching." else "",
                 indent = true) {
                 val next = choicesForApp[(choicesForApp.indexOf(current()).coerceAtLeast(0) + 1) % choicesForApp.size]
                 prefs.setSetupRowChoice(app.pkg, if (next == "auto" || (next == "off" && !auto)) null else next)
-                render("row:${app.pkg}")
+                updateValue?.invoke(labelFor(current()))
             }
         }
     }
