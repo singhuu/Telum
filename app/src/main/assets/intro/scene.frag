@@ -77,7 +77,6 @@ float dartDistance(vec2 q) {
 float dart(vec2 p, float t, float px) {
     if (uMark.w <= 0.0) return 0.0;
     float pad = DART_ROUND + px / uMark.w + 0.01;
-    if (uMotion > 0.5 && t <= 5.2 && DART_TIP.y + pad <= -14.0) return 0.0;
     vec2 q = (p - uMark.xy) / uMark.w;
     if (abs(q.x) >= DART_WING.x + pad || q.y >= DART_TIP.y + pad || q.y <= DART_WING.y - pad) return 0.0;
     float front = mix(-10.0, -66.0, uMotion > 0.5 ? ease(ramp(t, 5.2, 6.0)) : 1.0);
@@ -102,14 +101,9 @@ void main() {
     // Light, toned for the screen. Black stays exactly black.
     vec3 light = vec3(0.0);
     if (vFx.y > 0.0 && any(greaterThan(vRun, vec3(0.0)))) {
-        float pad = 12.0 * px;
-        vec2 lo = min(min(vAB.xy, vAB.zw), min(vD, vTel.xy)) - pad;
-        vec2 hi = max(max(vAB.xy, vAB.zw), max(vD, vTel.xy)) + pad;
-        if (p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y) {
-            float line = stroke(p, vAB.xy, vD, vRun.x, px) + stroke(p, vAB.zw, vD, vRun.y, px)
-                       + stroke(p, vD, vTel.xy, vRun.z, px);
-            light += MINT * line * vFx.y;
-        }
+        float line = stroke(p, vAB.xy, vD, vRun.x, px) + stroke(p, vAB.zw, vD, vRun.y, px)
+                   + stroke(p, vD, vTel.xy, vRun.z, px);
+        light += MINT * line * vFx.y;
     }
     if (shown > 0.0) {
         light += telumLight(d, rho, vTel.w, vFx.z, px) * shown;

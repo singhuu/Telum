@@ -188,6 +188,7 @@ class IntroView(
 
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
             try {
+                wordTex = 0
                 val common = source("common.glsl")
                 scene = Program(program(common, "scene.vert", "scene.frag"), withWord = true)
                 stars = Program(program(common, "stars.vert", "stars.frag"))
