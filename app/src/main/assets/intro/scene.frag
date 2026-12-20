@@ -32,19 +32,26 @@ float stroke(vec2 p, vec2 a, vec2 b, float run, float px) {
     vec2 dir = normalize(b - a);
     vec2 a1 = a + dir * 7.0 * px;
     vec2 head = mix(a1, b - dir * 7.0 * px, run);
+    float halo = 5.0 * px;
+    vec2 lo = min(a1, head) - halo;
+    vec2 hi = max(a1, head) + halo;
+    if (p.x < lo.x || p.x > hi.x || p.y < lo.y || p.y > hi.y) return 0.0;
     float h;
     float d = segment(p, a1, head, h);
+    if (d >= halo) return 0.0;
     // The end being drawn is soft, and firms up once the stretch is complete.
     float tip = mix(smoothstep(0.0, 14.0 * px, (1.0 - h) * length(head - a1)), 1.0, ease(ramp(run, 0.85, 1.0)));
-    return (spot(d, 0.75 * px) * 0.55 + bump(d, 5.0 * px) * 0.05) * tip;
+    return (spot(d, 0.75 * px) * 0.55 + bump(d, halo) * 0.05) * tip;
 }
 
 /** Telum before it is a disc: a warm point that brightens on the way in, its glow inside the ring. */
 vec3 telumLight(float d, float rho, float approach, float lift, float px) {
+    float s = max(rho, 1.6 * px);
+    float reach = mix(5.0 * px, 1.5 * uMark.z, approach);   // it ends before the dart's tip
+    if (d >= max(3.01 * s, reach)) return vec3(0.0);
     float disc = ease(ramp(rho, 1.5 * px, 6.0 * px));
     float point = (0.9 + 0.35 * lift + 0.9 * approach) * (1.0 - disc);
-    vec3 c = WARM * point * spot(d, max(rho, 1.6 * px)) * 1.6;
-    float reach = mix(5.0 * px, 1.5 * uMark.z, approach);   // it ends before the dart's tip
+    vec3 c = WARM * point * spot(d, s) * 1.6;
     c += vec3(1.0, 0.62, 0.30) * (0.10 + 0.08 * lift + 0.22 * approach) * bump(d, reach);
     return c;
 }
@@ -69,10 +76,15 @@ float dartDistance(vec2 q) {
 /** How much of the dart covers [p]. It is revealed from its tip downwards, lit by Telum above it. */
 float dart(vec2 p, float t, float px) {
     if (uMark.w <= 0.0) return 0.0;
+    float pad = DART_ROUND + px / uMark.w + 0.01;
+    if (uMotion > 0.5 && t <= 5.2 && DART_TIP.y + pad <= -14.0) return 0.0;
     vec2 q = (p - uMark.xy) / uMark.w;
-    float shape = 1.0 - smoothstep(-px, px, dartDistance(q) * uMark.w);
+    if (abs(q.x) >= DART_WING.x + pad || q.y >= DART_TIP.y + pad || q.y <= DART_WING.y - pad) return 0.0;
     float front = mix(-10.0, -66.0, uMotion > 0.5 ? ease(ramp(t, 5.2, 6.0)) : 1.0);
-    return shape * smoothstep(front - 4.0, front + 4.0, q.y);
+    float reveal = smoothstep(front - 4.0, front + 4.0, q.y);
+    if (reveal <= 0.0) return 0.0;
+    float shape = 1.0 - smoothstep(-px, px, dartDistance(q) * uMark.w);
+    return shape * reveal;
 }
 
 vec3 aces(vec3 x) {
@@ -89,33 +101,50 @@ void main() {
 
     // Light, toned for the screen. Black stays exactly black.
     vec3 light = vec3(0.0);
-    if (vFx.y > 0.0) {
-        float line = stroke(p, vAB.xy, vD, vRun.x, px) + stroke(p, vAB.zw, vD, vRun.y, px)
-                   + stroke(p, vD, vTel.xy, vRun.z, px);
-        light += MINT * line * vFx.y;
+    if (vFx.y > 0.0 && any(greaterThan(vRun, vec3(0.0)))) {
+        float pad = 12.0 * px;
+        vec2 lo = min(min(vAB.xy, vAB.zw), min(vD, vTel.xy)) - pad;
+        vec2 hi = max(max(vAB.xy, vAB.zw), max(vD, vTel.xy)) + pad;
+        if (p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y) {
+            float line = stroke(p, vAB.xy, vD, vRun.x, px) + stroke(p, vAB.zw, vD, vRun.y, px)
+                       + stroke(p, vD, vTel.xy, vRun.z, px);
+            light += MINT * line * vFx.y;
+        }
     }
-    light += telumLight(d, rho, vTel.w, vFx.z, px) * shown;
-    vec3 col = pow(aces(light), vec3(1.0 / 2.2));
+    if (shown > 0.0) {
+        light += telumLight(d, rho, vTel.w, vFx.z, px) * shown;
+    }
+    vec3 col = vec3(0.0);
+    if (max(light.r, max(light.g, light.b)) > 0.0) {
+        col = pow(aces(light), vec3(1.0 / 2.2));
+    }
 
     // The mark, in the icon's colours. The disc is a little hotter at its centre while it swells.
     float disc = ease(ramp(rho, 1.5 * px, 6.0 * px)) * (1.0 - smoothstep(rho - px, rho + px, d)) * shown;
     float settle = uMotion > 0.5 ? ease(ramp(t, 5.2, 6.0)) : 1.0;
     vec3 hot = mix(vec3(1.0, 0.94, 0.82), CORE, smoothstep(0.0, 1.0, d / max(rho, px)));
     col = mix(col, mix(hot, CORE, settle), disc);
-    col = mix(col, INK, dart(p, t, px) * shown);
+    if (shown > 0.0) {
+        col = mix(col, INK, dart(p, t, px) * shown);
+    }
 
-    vec2 uv = (p - uWordRect.xy) / uWordRect.zw;
-    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
-        vec3 m = texture(uWord, vec2(uv.x, 1.0 - uv.y)).rgb;
-        float fade = uMotion > 0.5 ? ease(ramp(t, 5.4, 6.2)) : shown;
-        col += INK * m.b * 0.035 * fade;
-        col = mix(col, INK, m.r * fade);
+    float wordFade = uMotion > 0.5 ? ease(ramp(t, 5.4, 6.2)) : shown;
+    if (wordFade > 0.0) {
+        vec2 uv = (p - uWordRect.xy) / uWordRect.zw;
+        if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+            vec3 m = texture(uWord, vec2(uv.x, 1.0 - uv.y)).rgb;
+            col += INK * m.b * 0.035 * wordFade;
+            col = mix(col, INK, m.r * wordFade);
+        }
     }
 
     // Dither, so faint gradients never band, but only where there is light: black gets none.
-    uint gh = hash(uvec2(gl_FragCoord.xy) ^ uvec2(uint(t * 60.0) * 0x9e3779b9u));
-    float n = float(gh & 0xffffu) / 65535.0 + float(gh >> 16) / 65535.0 - 1.0;
-    col += n * (1.0 / 255.0) * sat(max(col.r, max(col.g, col.b)) * 255.0 - 1.0);
+    float dither = sat(max(col.r, max(col.g, col.b)) * 255.0 - 1.0);
+    if (dither > 0.0) {
+        uint gh = hash(uvec2(gl_FragCoord.xy) ^ uvec2(uint(t * 60.0) * 0x9e3779b9u));
+        float n = float(gh & 0xffffu) / 65535.0 + float(gh >> 16) / 65535.0 - 1.0;
+        col += n * (1.0 / 255.0) * dither;
+    }
     float a = vFx.x;
     outColor = vec4(max(col, 0.0) * a, a);
 }
