@@ -378,7 +378,7 @@ class MainActivity : Activity(), HomeView.Host {
         apps.close()
         weather.close()
         content.close()
-        media.stop()
+        media.close()
         super.onDestroy()
     }
 

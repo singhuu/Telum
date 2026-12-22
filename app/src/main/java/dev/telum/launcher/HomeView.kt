@@ -446,18 +446,14 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         pressS.snap(0f)
     }
 
-    /** Visuals for artwork named by address (rare: most sessions hand over the image itself). */
-    private val uriVisuals = object : LinkedHashMap<String, TrackVisuals>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TrackVisuals>) = size > 3
-    }
+    private val kickRedraw: () -> Unit = { kick() }
 
     /** The blurred backdrop, large artwork, glow and colours for a track, once its artwork is in. */
     private fun visualsFor(m: NowPlaying): TrackVisuals? {
         if (m.art != null) return host.media().visualsFor(m.key)
         val uri = m.artUri ?: return null
-        uriVisuals[uri]?.let { return it }
         val bmp = host.content().art(uri, forMusic = true) ?: return null
-        return TrackVisuals.of(bmp)?.also { uriVisuals[uri] = it }
+        return host.media().visualsForUri(uri, bmp, kickRedraw)
     }
 
     /** A wide photo of the artist, when the user turned artist photos on and one is found and loaded. */
