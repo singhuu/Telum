@@ -312,9 +312,6 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
     private var bottomScrim: LinearGradient? = null
     private var topScrim: LinearGradient? = null
     private var leftScrim: RadialGradient? = null
-    private var photoLeft: LinearGradient? = null
-    private var photoBottom: LinearGradient? = null
-    private var photoTop: LinearGradient? = null
 
     private val timeFmt12 = SimpleDateFormat("h:mm", Locale.getDefault())
     private val timeFmt24 = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -385,6 +382,7 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         }
     }
     private val mediaProgressTick = Runnable { if (canDrawFrames()) kick() }
+    private val toastDismissTick = Runnable { if (canDrawFrames()) kick() }
 
     /** One deadline while browsing and one small position change per minute while dimmed. */
     private fun updateMusicIdle() {
@@ -414,6 +412,7 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         if (!hasWindowFocus) {
             musicIdleOpen.snap(0f)
             removeCallbacks(mediaProgressTick)
+            removeCallbacks(toastDismissTick)
             cancelPressedInput()
         } else kick()
     }
@@ -421,13 +420,17 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         updateMusicIdle()
-        if (visibility != VISIBLE) removeCallbacks(mediaProgressTick)
+        if (visibility != VISIBLE) {
+            removeCallbacks(mediaProgressTick)
+            removeCallbacks(toastDismissTick)
+        }
     }
 
     override fun onDetachedFromWindow() {
         removeCallbacks(musicIdleCheck)
         removeCallbacks(musicIdleShift)
         removeCallbacks(mediaProgressTick)
+        removeCallbacks(toastDismissTick)
         musicIdle.update(SystemClock.uptimeMillis(), false)
         musicIdleOpen.snap(0f)
         cancelPressedInput()
@@ -454,7 +457,7 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
     }
 
     /** A wide photo of the artist, when the user turned artist photos on and one is found and loaded. */
-    private fun photoFor(m: NowPlaying): Bitmap? {
+    private fun photoFor(m: NowPlaying): Content.ArtistPhoto? {
         if (!prefs.artistPhotos || m.artist.isEmpty() || !AppSupport.isMusic(m.pkg)) return null
         val url = host.content().artistPhotoUrl(m.artist) ?: return null
         return host.content().photo(url)
@@ -555,6 +558,7 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
             kick()
         } else {
             removeCallbacks(mediaProgressTick)
+            removeCallbacks(toastDismissTick)
             cancelPressedInput()
             musicIdleOpen.snap(0f)
         }
@@ -669,9 +673,6 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         bottomScrim = LinearGradient(0f, h * 0.42f, 0f, h.toFloat(), intArrayOf(0x00000000, 0x66000000, 0xB3000000.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         topScrim = LinearGradient(0f, 0f, 0f, px(110f), intArrayOf(0x59000000, 0x00000000), null, Shader.TileMode.CLAMP)
         leftScrim = RadialGradient(px(120f), px(195f), px(520f), intArrayOf(0x52000000, 0x00000000), null, Shader.TileMode.CLAMP)
-        photoLeft = LinearGradient(0f, 0f, w * 0.65f, 0f, intArrayOf(0xC0000000.toInt(), 0x60000000, 0x00000000), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        photoBottom = LinearGradient(0f, h * 0.4f, 0f, h.toFloat(), intArrayOf(0x00000000, 0x99000000.toInt(), 0xE6000000.toInt()), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        photoTop = LinearGradient(0f, 0f, 0f, px(130f), intArrayOf(0x80000000.toInt(), 0x00000000), null, Shader.TileMode.CLAMP)
 
         titleP.textSize = px(40f)
         ctxP.textSize = px(13f)
@@ -705,7 +706,7 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         scroll.target = scrollTarget()
         hero.target = if (zone != Zone.GRID || rowOf(focusIndex) == 0) 1f else 0f
         lift.target = if (moving) 1f else 0f
-        if (toastText != null && now > toastUntil) toastS.target = 0f
+        if (toastText != null && now >= toastUntil) toastS.target = 0f
         if (toastS.value < 0.01f && toastS.target == 0f) toastText = null
         // A backdrop change applies once focus has rested; until then frames keep coming to check.
         val waiting = wantMood != null
@@ -736,8 +737,8 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         for (p in pages) busy = p.scroll.step(dt) or busy
         if (menuOpen.target == 0f && menuOpen.value < 0.01f) menuItems = emptyList()
         if (sheetOpen.target == 0f && sheetOpen.value < 0.01f && pages.isNotEmpty()) pages.clear()
-        // Keep frames coming while a toast is up, so it is dismissed on time even when idle.
-        return busy || waiting || heroWaiting || toastText != null
+        // Toasts are dismissed by toastDismissTick so the 60 fps loop stops once springs settle.
+        return busy || waiting || heroWaiting
     }
 
     // ------------------------------------------------------------------ hero choice
@@ -955,14 +956,21 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
             watchdog.add("Frames for 5 s without input. Busy: ${busyReport()}; again=$again; wakes=${wakes.joinToString("/")}")
         }
         removeCallbacks(mediaProgressTick)
+        removeCallbacks(toastDismissTick)
         if (again && canDrawFrames()) {
             postInvalidateOnAnimation()
         } else {
             lastFrame = 0L
-            // A playing track's position moves on: one frame a second while the hero shows it.
-            val m = heroShown?.media
-            if (canDrawFrames() && !musicIdle.dimmed && m != null && m.playing && m.duration > 0 && hero.value > 0.5f && pages.isEmpty()) {
-                postDelayed(mediaProgressTick, 1000L - SystemClock.uptimeMillis() % 1000L)
+            if (canDrawFrames()) {
+                // Dismiss a settled toast on time without keeping the frame loop running.
+                if (homeVisible && toastText != null && toastS.target > 0f) {
+                    postDelayed(toastDismissTick, (toastUntil - SystemClock.uptimeMillis()).coerceAtLeast(0L))
+                }
+                // A playing track's position moves on: one frame a second while the hero shows it.
+                val m = heroShown?.media
+                if (!musicIdle.dimmed && m != null && m.playing && m.duration > 0 && hero.value > 0.5f && pages.isEmpty()) {
+                    postDelayed(mediaProgressTick, 1000L - SystemClock.uptimeMillis() % 1000L)
+                }
             }
         }
     }
@@ -972,7 +980,7 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         val track = nowPlaying() ?: return
         val layer = if (alpha < 0.999f) cv.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (alpha * 255).toInt()) else cv.save()
         cv.drawColor(Color.BLACK)
-        val art = photoFor(track) ?: track.art ?: track.artUri?.let { host.content().art(it, forMusic = true) }
+        val art = photoFor(track)?.plain ?: track.art ?: track.artUri?.let { host.content().art(it, forMusic = true) }
         if (art != null) {
             val scale = max(width.toFloat() / art.width, height.toFloat() / art.height) * 1.08f
             val dx = px(if (idleShift and 1 == 0) -8f else 8f)
@@ -1168,8 +1176,8 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
     private val photoMatrix = Matrix()
 
     /**
-     * Artist photos (opt-in) fill the screen at full resolution behind the hero, under their own
-     * shading so the title and the apps stay legible over any picture.
+     * Artist photos (opt-in) fill the screen at full resolution behind the hero, with legibility
+     * shading already baked in when the photo is sized and cached.
      */
     private fun drawArtistPhotos(cv: Canvas) {
         if (!prefs.artistPhotos) return
@@ -1177,20 +1185,13 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
             val m = l.media ?: continue
             val a = l.alpha.value.coerceIn(0f, 1f) * hero.value
             if (a < 0.01f) continue
-            val photo = photoFor(m) ?: continue
+            val photo = photoFor(m)?.shaded ?: continue
             val s = max(width.toFloat() / photo.width, height.toFloat() / photo.height)
             photoMatrix.setScale(s, s)
             photoMatrix.postTranslate((width - photo.width * s) / 2f, (height - photo.height * s) / 2f)
             bmpPaint.alpha = (a * 255).toInt()
             cv.drawBitmap(photo, photoMatrix, bmpPaint)
             bmpPaint.alpha = 255
-            fill.alpha = (a * 255).toInt()
-            for (shade in arrayOf(photoLeft, photoBottom, photoTop)) {
-                fill.shader = shade ?: continue
-                cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
-            }
-            fill.shader = null
-            fill.alpha = 255
         }
     }
 

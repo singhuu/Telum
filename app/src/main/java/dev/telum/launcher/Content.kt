@@ -6,6 +6,12 @@ import android.database.ContentObserver
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Shader
 import android.media.tv.TvContract
 import android.net.Uri
 import android.os.Handler
@@ -22,6 +28,8 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 
 /** Rejects oversized streams even when the server or provider does not declare a length. */
@@ -349,9 +357,12 @@ class Content(private val context: Context, private val prefs: Prefs) {
 
     // ------------------------------------------------------------------ artist photos (opt-in)
 
-    /** Full-screen photos, at most 1920 x 1080 (about 4 MB as RGB_565), so one always fits. */
-    private val photos = object : LruCache<String, Bitmap>(6 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    /** A downloaded artist photo: pre-shaded for the hero backdrop, and unshaded for the dim display. */
+    class ArtistPhoto(val shaded: Bitmap, val plain: Bitmap)
+
+    /** Pre-shaded photo (up to 1920 x 1080) plus unshaded dim-display copy (up to 960 x 540), <= 5 MB as RGB_565. */
+    private val photos = object : LruCache<String, ArtistPhoto>(6 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ArtistPhoto) = value.shaded.byteCount + value.plain.byteCount
     }
     /** Artist name to photo address, or "" when the lookup found none; kept while Telum runs. */
     private val photoUrls = HashMap<String, String>()
@@ -396,23 +407,23 @@ class Content(private val context: Context, private val prefs: Prefs) {
             .map { a.optString(it, "") }.firstOrNull { it.startsWith("https://") }
     }
 
-    /** A full-screen photo if loaded; otherwise starts loading it and returns null. */
-    fun photo(url: String): Bitmap? {
+    /** A full-screen artist photo if loaded; otherwise starts loading it and returns null. */
+    fun photo(url: String): ArtistPhoto? {
         if (!prefs.artistPhotos || !prefs.musicOn) return null
         photos.get(url)?.let { return it }
         if (!visible || recentlyFailed(url) || !loading.add(url)) return null
         val epoch = generation.get()
         artIo.execute {
             if (generation.get() != epoch) return@execute
-            val bmp = try {
-                load(url, 1280, epoch) { prefs.artistPhotos && prefs.musicOn }?.let { fitScreen(it) }
+            val photo = try {
+                load(url, 1280, epoch, mutable = true) { prefs.artistPhotos && prefs.musicOn }?.let { preparePhoto(it) }
             } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
             main.post {
                 if (generation.get() != epoch || !visible) return@post
                 loading.remove(url)
                 if (!prefs.artistPhotos || !prefs.musicOn) return@post
-                if (bmp != null) {
-                    photos.put(url, bmp)
+                if (photo != null) {
+                    photos.put(url, photo)
                     onChange?.invoke()
                 } else {
                     failed[url] = SystemClock.uptimeMillis()
@@ -422,19 +433,75 @@ class Content(private val context: Context, private val prefs: Prefs) {
         return null
     }
 
-    /**
-     * Scaled down to fit 1920 x 1080. Decoding by halves leaves photos up to 2559 px wide, and one
-     * over the cache's size would be dropped as soon as it was stored, then loaded again and again.
-     */
-    private fun fitScreen(b: Bitmap): Bitmap {
-        val k = minOf(1920f / b.width, 1080f / b.height)
-        if (k >= 1f) return b
-        val s = Bitmap.createScaledBitmap(b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true)
-        if (s !== b) b.recycle()
-        return s
+    private fun preparePhoto(b: Bitmap): ArtistPhoto {
+        val plain = fitPlain(b)
+        val shaded = fitAndShadePhoto(b)
+        return ArtistPhoto(shaded, plain)
     }
 
-    private fun load(uri: String, maxPx: Int = ART_PX, epoch: Long, allowed: () -> Boolean = { true }): Bitmap? {
+    /** Unshaded copy for the dim music display, bounded to 960 x 540 so shaded + plain always fit in [photos]. */
+    private fun fitPlain(b: Bitmap): Bitmap {
+        val k = minOf(1f, 960f / b.width, 540f / b.height)
+        val w = (b.width * k).toInt().coerceAtLeast(1)
+        val h = (b.height * k).toInt().coerceAtLeast(1)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+        val cv = Canvas(out)
+        cv.drawColor(Color.BLACK)
+        cv.drawBitmap(b, null, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
+        return out
+    }
+
+    /**
+     * Fits a downloaded artist photo to 16:9 within 1920 x 1080 (so it always fits in [photos] as
+     * RGB_565) and bakes the three static legibility scrims in once off the UI thread.
+     */
+    private fun fitAndShadePhoto(b: Bitmap): Bitmap {
+        val fit = PhotoFit.of(b.width, b.height)
+        val out: Bitmap
+        val cv: Canvas
+        if (fit.matchesSource(b.width, b.height) && b.isMutable && b.config == Bitmap.Config.RGB_565) {
+            out = b
+            cv = Canvas(out)
+        } else {
+            out = Bitmap.createBitmap(fit.width, fit.height, Bitmap.Config.RGB_565)
+            cv = Canvas(out)
+            cv.drawColor(Color.BLACK)
+            cv.drawBitmap(
+                b,
+                Rect(fit.cropLeft, fit.cropTop, fit.cropRight, fit.cropBottom),
+                Rect(0, 0, fit.width, fit.height),
+                Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG),
+            )
+            b.recycle()
+        }
+        val w = out.width.toFloat()
+        val h = out.height.toFloat()
+        val p = Paint(Paint.DITHER_FLAG)
+        val leftW = fit.leftScrimWidth
+        p.shader = LinearGradient(
+            0f, 0f, leftW, 0f,
+            intArrayOf(0xC0000000.toInt(), 0x60000000, 0x00000000),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
+        )
+        cv.drawRect(0f, 0f, ceil(leftW).coerceAtMost(w), h, p)
+        val bottomTop = fit.bottomScrimTop
+        p.shader = LinearGradient(
+            0f, bottomTop, 0f, h,
+            intArrayOf(0x00000000, 0x99000000.toInt(), 0xE6000000.toInt()),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
+        )
+        cv.drawRect(0f, floor(bottomTop).coerceAtLeast(0f), w, h, p)
+        val topH = fit.topScrimHeight
+        p.shader = LinearGradient(
+            0f, 0f, 0f, topH,
+            intArrayOf(0x80000000.toInt(), 0x00000000),
+            null, Shader.TileMode.CLAMP,
+        )
+        cv.drawRect(0f, 0f, w, ceil(topH).coerceAtMost(h), p)
+        return out
+    }
+
+    private fun load(uri: String, maxPx: Int = ART_PX, epoch: Long, mutable: Boolean = false, allowed: () -> Boolean = { true }): Bitmap? {
         if (generation.get() != epoch || !allowed()) return null
         val u = Uri.parse(uri)
         val bytes: ByteArray = when (u.scheme) {
@@ -448,7 +515,11 @@ class Content(private val context: Context, private val prefs: Prefs) {
         if (bounds.outWidth <= 0) return null
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPx) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+            inMutable = mutable
+        }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
