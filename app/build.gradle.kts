@@ -12,6 +12,7 @@ val behaviorChecks = listOf(
     "PhotoFitCheck",
     "AppsLoadPolicyCheck",
     "ContentProjectionCheck",
+    "FanartTvCheck",
 )
 behaviorChecks.forEach { checkName ->
     tasks.register<JavaExec>(checkName.replaceFirstChar { it.lowercase() }) {
@@ -38,6 +39,16 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+
+        // Optional Fanart.tv API keys for 1080p artist backdrops (empty in public builds).
+        fun quotedEnv(name: String): String {
+            val v = (System.getenv(name) ?: "").trim()
+            require(v.all { it in '!'..'~' }) { "$name must not contain spaces or control characters." }
+            val escaped = v.replace("\\", "\\\\").replace("\"", "\\\"")
+            return "\"$escaped\""
+        }
+        buildConfigField("String", "FANART_API_KEY", quotedEnv("TELUM_FANART_API_KEY"))
+        buildConfigField("String", "FANART_CLIENT_KEY", quotedEnv("TELUM_FANART_CLIENT_KEY"))
     }
 
     // Supply all four variables locally or through CI secrets to sign a public release.

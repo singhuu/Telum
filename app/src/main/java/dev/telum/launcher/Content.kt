@@ -133,6 +133,7 @@ class Content(private val context: Context, private val prefs: Prefs) {
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "telum-content").apply { priority = Thread.MIN_PRIORITY } }
     private val artIo = Executors.newFixedThreadPool(2) { r -> Thread(r, "telum-art").apply { priority = Thread.MIN_PRIORITY } }
     private val generation = AtomicLong()
+    private val artistGen = AtomicLong()
     private val diskLock = Any()
 
     /**
@@ -211,6 +212,18 @@ class Content(private val context: Context, private val prefs: Prefs) {
         photos.evictAll()
     }
 
+    /** Clears cached artist photo lookups and bitmaps so a new Fanart.tv key takes effect immediately. */
+    fun clearArtistPhotos() {
+        artistGen.incrementAndGet()
+        photos.evictAll()
+        photoUrls.clear()
+        photoFallbacks.clear()
+        looking.clear()
+        photoLoading.clear()
+        fanartKeyRejected = null
+        failed.keys.removeAll { it.startsWith("artist:") }
+    }
+
     /** Turned off: forget everything read and every image. */
     fun clear() {
         invalidateWork()
@@ -220,16 +233,20 @@ class Content(private val context: Context, private val prefs: Prefs) {
         glows.evictAll()
         photos.evictAll()
         photoUrls.clear()
+        photoFallbacks.clear()
+        fanartKeyRejected = null
         failed.clear()
         artIo.execute { synchronized(diskLock) { File(context.cacheDir, "watching").deleteRecursively() } }
     }
 
     private fun invalidateWork() {
         generation.incrementAndGet()
+        artistGen.incrementAndGet()
         querying = false
         queued = false
         loading.clear()
         looking.clear()
+        photoLoading.clear()
     }
 
     private val debounced = Runnable { refresh() }
@@ -443,75 +460,170 @@ class Content(private val context: Context, private val prefs: Prefs) {
     }
     /** Artist name to photo address, or "" when the lookup found none; kept while Telum runs. */
     private val photoUrls = HashMap<String, String>()
+    /** Fanart.tv image URL to TheAudioDB 720p fallback, used if the Fanart.tv download or decode fails. */
+    private val photoFallbacks = HashMap<String, String>()
     private val looking = HashSet<String>()
+    private val photoLoading = HashSet<String>()
+    /** Non-null when Fanart.tv returned 401/403 for this exact key, avoiding repeated auth errors. */
+    private var fanartKeyRejected: String? = null
+
+    private class ArtistLookupResult(
+        val url: String?,
+        val fallbackUrl: String? = null,
+        val transient: Boolean = false,
+        val fanartRejected: Boolean = false,
+    )
+
+    private fun activeFanartApiKey(): String = FanartTv.resolveApiKey(prefs.fanartApiKey, BuildConfig.FANART_API_KEY)
+
+    fun fanartStatusLabel(): String {
+        val active = activeFanartApiKey()
+        if (active.isNotEmpty() && active == fanartKeyRejected) return "Rejected"
+        return FanartTv.keyStatusLabel(prefs.fanartApiKey, BuildConfig.FANART_API_KEY)
+    }
 
     /** True while an artist photo lookup or image download for [artist] is actively in flight. */
     fun artistPhotoPending(artist: String): Boolean {
         if (!prefs.artistPhotos || !prefs.musicOn || artist.isEmpty() || !visible) return false
         val url = photoUrls[artist] ?: return looking.contains(artist)
         if (url.isEmpty()) return false
-        return photos.get(url) == null && loading.contains(url)
+        return photos.get(url) == null && photoLoading.contains(url)
     }
 
     /**
      * The address of a wide (16:9) photo of [artist], if one is known; otherwise starts a lookup
-     * on TheAudioDB, sending only the artist's name, and returns null. Used only when the user has
-     * turned on artist photos. Each artist is looked up at most once per run.
+     * on TheAudioDB (and Fanart.tv for 1080p backdrops when an API key is configured) and returns
+     * null. Used only when the user has turned on artist photos.
      */
     fun artistPhotoUrl(artist: String): String? {
         if (!prefs.artistPhotos || !prefs.musicOn) return null
         photoUrls[artist]?.let { return it.ifEmpty { null } }
-        if (!visible || !looking.add(artist)) return null
+        val failKey = "artist:$artist"
+        if (!visible || recentlyFailed(failKey) || !looking.add(artist)) return null
         val epoch = generation.get()
+        val artEpoch = artistGen.get()
+        val configuredKey = activeFanartApiKey()
+        val fanartKey = if (configuredKey.isNotEmpty() && configuredKey != fanartKeyRejected) configuredKey else ""
+        val fanartClientKey = if (fanartKey.isNotEmpty()) FanartTv.sanitizeKey(BuildConfig.FANART_CLIENT_KEY) else ""
         artIo.execute {
-            if (generation.get() != epoch) return@execute
-            val url = if (prefs.artistPhotos && prefs.musicOn) {
-                try { lookUpArtist(artist) } catch (_: Exception) { null }
-            } else null
+            if (generation.get() != epoch || artistGen.get() != artEpoch) return@execute
+            val result = if (prefs.artistPhotos && prefs.musicOn) {
+                try {
+                    lookUpArtist(artist, fanartKey, fanartClientKey)
+                } catch (_: Exception) {
+                    ArtistLookupResult(null, transient = true, fanartRejected = false)
+                }
+            } else {
+                ArtistLookupResult(null, transient = true, fanartRejected = false)
+            }
             main.post {
-                if (generation.get() != epoch || !visible) return@post
+                if (generation.get() != epoch || artistGen.get() != artEpoch || !visible) return@post
                 looking.remove(artist)
                 if (!prefs.artistPhotos || !prefs.musicOn) return@post
-                photoUrls[artist] = url ?: ""
+                if (result.fanartRejected && fanartKey.isNotEmpty()) fanartKeyRejected = fanartKey
+                if (result.transient) {
+                    failed[failKey] = SystemClock.uptimeMillis()
+                } else {
+                    photoUrls[artist] = result.url ?: ""
+                    if (result.url != null && result.fallbackUrl != null) {
+                        photoFallbacks[result.url] = result.fallbackUrl
+                    }
+                }
                 onChange?.invoke()
             }
         }
         return null
     }
 
-    private fun lookUpArtist(artist: String): String? {
+    private fun lookUpArtist(artist: String, fanartKey: String, fanartClientKey: String): ArtistLookupResult {
         // TheAudioDB's public key; its free tier allows 30 requests a minute.
         val q = URLEncoder.encode(artist, "UTF-8")
-        val body = download("https://www.theaudiodb.com/api/v1/json/123/search.php?s=$q") ?: return null
-        val a = JSONObject(String(body)).optJSONArray("artists")?.optJSONObject(0) ?: return null
+        val adb = fetch("https://www.theaudiodb.com/api/v1/json/123/search.php?s=$q")
+        if (adb.code != 200 || adb.body == null) {
+            return ArtistLookupResult(null, transient = true)
+        }
+        val root = JSONObject(String(adb.body))
+        // A real miss returns {"artists":null}; an error body without "artists" is transient.
+        if (!root.has("artists")) return ArtistLookupResult(null, transient = true)
+        val a = root.optJSONArray("artists")?.optJSONObject(0)
+            ?: return ArtistLookupResult(null)
         // Only a clear match: a photo of the wrong artist is worse than none.
         fun norm(s: String) = s.lowercase().removePrefix("the ").filter { it.isLetterOrDigit() }
-        if (norm(a.optString("strArtist")) != norm(artist)) return null
-        // "Fanart" is the database's 16:9 artist photo (usually 1280 x 720).
-        return listOf("strArtistFanart", "strArtistFanart2", "strArtistFanart3", "strArtistFanart4")
+        if (norm(a.optString("strArtist")) != norm(artist)) {
+            return ArtistLookupResult(null)
+        }
+        // "Fanart" is TheAudioDB's 16:9 artist photo (1280 x 720), used directly or as fallback.
+        val audioDbUrl = listOf("strArtistFanart", "strArtistFanart2", "strArtistFanart3", "strArtistFanart4")
             .map { a.optString(it, "") }.firstOrNull { it.startsWith("https://") }
+        val mbid = a.optString("strMusicBrainzID", "").trim()
+        var fanartRejected = false
+        var fanartTransient = false
+        if (fanartKey.isNotEmpty() && FanartTv.isValidMbid(mbid)) {
+            val headers = HashMap<String, String>(2)
+            headers["api-key"] = fanartKey
+            if (fanartClientKey.isNotEmpty()) headers["client-key"] = fanartClientKey
+            try {
+                val res = fetch("https://webservice.fanart.tv/v3/music/$mbid", headers)
+                val picked = if (res.code == 200 && res.body != null) parseFanartBackgrounds(String(res.body)) else null
+                when (FanartTv.classifyResponse(res.code, picked)) {
+                    FanartTv.ResponseKind.FOUND ->
+                        return ArtistLookupResult(picked, fallbackUrl = audioDbUrl)
+                    FanartTv.ResponseKind.REJECTED -> fanartRejected = true
+                    FanartTv.ResponseKind.TRANSIENT -> fanartTransient = true
+                    FanartTv.ResponseKind.NOT_FOUND -> {}
+                }
+            } catch (_: Exception) {
+                fanartTransient = true
+            }
+        }
+        // If Fanart.tv failed transiently while TheAudioDB had a 720p photo, pin the working 720p
+        // photo for this run (reset by restart or re-saving the key) rather than flashing empty.
+        if (audioDbUrl != null) return ArtistLookupResult(audioDbUrl, fanartRejected = fanartRejected)
+        return ArtistLookupResult(null, transient = fanartTransient, fanartRejected = fanartRejected)
+    }
+
+    private fun parseFanartBackgrounds(body: String): String? {
+        val root = JSONObject(body)
+        fun candidates(key: String): List<FanartTv.Candidate> {
+            val arr = root.optJSONArray(key) ?: return emptyList()
+            return List(arr.length()) { i ->
+                val obj = arr.optJSONObject(i)
+                FanartTv.Candidate(
+                    url = obj?.optString("url", "") ?: "",
+                    likes = FanartTv.parseLikes(obj?.opt("likes")),
+                )
+            }
+        }
+        return FanartTv.pickBackground(candidates("artistbackground"), candidates("artist4kbackground"))
     }
 
     /** A full-screen artist photo if loaded; otherwise starts loading it and returns null. */
     fun photo(url: String): ArtistPhoto? {
         if (!prefs.artistPhotos || !prefs.musicOn) return null
         photos.get(url)?.let { return it }
-        if (!visible || recentlyFailed(url) || !loading.add(url)) return null
+        if (!visible || recentlyFailed(url) || !photoLoading.add(url)) return null
         val epoch = generation.get()
+        val artEpoch = artistGen.get()
+        val alive = { generation.get() == epoch && artistGen.get() == artEpoch }
         artIo.execute {
-            if (generation.get() != epoch) return@execute
+            if (!alive()) return@execute
             val photo = try {
-                load(url, PhotoFit.MAX_WIDTH, epoch, config = Bitmap.Config.ARGB_8888) { prefs.artistPhotos && prefs.musicOn }
-                    ?.let { preparePhoto(it) }
+                load(url, PhotoFit.MAX_WIDTH, epoch, config = Bitmap.Config.ARGB_8888, isAlive = alive) {
+                    prefs.artistPhotos && prefs.musicOn
+                }?.let { preparePhoto(it) }
             } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
             main.post {
-                if (generation.get() != epoch || !visible) return@post
-                loading.remove(url)
+                if (!alive() || !visible) return@post
+                photoLoading.remove(url)
                 if (!prefs.artistPhotos || !prefs.musicOn) return@post
                 if (photo != null) {
                     photos.put(url, photo)
+                    photoFallbacks.remove(url)
                 } else {
                     failed[url] = SystemClock.uptimeMillis()
+                    photoFallbacks.remove(url)?.let { fb ->
+                        photoUrls.entries.filter { it.value == url }.forEach { it.setValue(fb) }
+                    }
                 }
                 onChange?.invoke()
             }
@@ -593,16 +705,17 @@ class Content(private val context: Context, private val prefs: Prefs) {
         maxPx: Int = ART_PX,
         epoch: Long,
         config: Bitmap.Config = Bitmap.Config.RGB_565,
+        isAlive: () -> Boolean = { generation.get() == epoch },
         allowed: () -> Boolean = { true },
     ): Bitmap? {
-        if (generation.get() != epoch || !allowed()) return null
+        if (!isAlive() || !allowed()) return null
         val u = Uri.parse(uri)
         val bytes: ByteArray = when (u.scheme) {
-            "https" -> fromDisk(uri) ?: download(uri)?.also { toDisk(uri, it, epoch, allowed) } ?: return null
+            "https" -> fromDisk(uri) ?: download(uri)?.also { toDisk(uri, it, isAlive, allowed) } ?: return null
             "content", "android.resource" -> context.contentResolver.openInputStream(u)?.use { readArtworkBytes(it) } ?: return null
             else -> return null // Android blocks plain http for this app.
         }
-        if (generation.get() != epoch || !allowed()) return null
+        if (!isAlive() || !allowed()) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0) return null
@@ -615,19 +728,27 @@ class Content(private val context: Context, private val prefs: Prefs) {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
-    private fun download(uri: String): ByteArray? {
+    private class FetchResult(val code: Int, val body: ByteArray?)
+
+    private fun fetch(uri: String, headers: Map<String, String> = emptyMap()): FetchResult {
         val c = URL(uri).openConnection() as HttpURLConnection
         c.connectTimeout = 6000
         c.readTimeout = 8000
+        // Never forward API key headers across an unexpected redirect.
+        if (headers.isNotEmpty()) c.instanceFollowRedirects = false
         c.setRequestProperty("User-Agent", "Telum-TV-Launcher")
+        for ((k, v) in headers) c.setRequestProperty(k, v)
         try {
-            if (c.responseCode != 200) return null
-            if (c.contentLengthLong > 6L * 1024 * 1024) return null
-            return c.inputStream.use { readArtworkBytes(it) }
+            val code = c.responseCode
+            if (code != 200) return FetchResult(code, null)
+            if (c.contentLengthLong > 6L * 1024 * 1024) return FetchResult(code, null)
+            return FetchResult(code, c.inputStream.use { readArtworkBytes(it) })
         } finally {
             c.disconnect()
         }
     }
+
+    private fun download(uri: String): ByteArray? = fetch(uri).body
 
     private fun diskFile(uri: String): File {
         val hash = MessageDigest.getInstance("SHA-1").digest(uri.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -642,8 +763,8 @@ class Content(private val context: Context, private val prefs: Prefs) {
     }
 
     /** Keeps the newest [DISK_FILES] downloads (a few MB of posters). */
-    private fun toDisk(uri: String, bytes: ByteArray, epoch: Long, allowed: () -> Boolean) = synchronized(diskLock) {
-        if (generation.get() != epoch || !allowed()) return@synchronized
+    private fun toDisk(uri: String, bytes: ByteArray, isAlive: () -> Boolean, allowed: () -> Boolean) = synchronized(diskLock) {
+        if (!isAlive() || !allowed()) return@synchronized
         val f = diskFile(uri)
         f.parentFile?.mkdirs()
         f.writeBytes(bytes)

@@ -55,6 +55,7 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         fun unhide(key: String)
         fun allApps(): List<AppEntry>
         fun editPlace()
+        fun editFanartKey()
         fun settingsChanged(what: String)
         fun weather(): WeatherNow?
         /** Starts a background memory reading and returns the latest. */
@@ -566,6 +567,14 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
             }
         }
         pages.forEach { it.rebuild() }
+        kick()
+    }
+
+    /** Drops held artist-photo references so newly configured photo sources take effect immediately. */
+    fun clearArtistPhotos() {
+        homePhoto.clear()
+        idlePhoto.clear()
+        idleTrackKey = null
         kick()
     }
 
@@ -2155,14 +2164,28 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
                 choice = { host.setMusicControls(!host.media().enabled) }),
             SheetItem("music", "Music idle display", value = { if (prefs.musicIdleOn) "On" else "Off" },
                 choice = { prefs.musicIdleOn = !prefs.musicIdleOn; updateMusicIdle(); kick() }),
-            // Off by default: finding a photo means sending the artist's name to TheAudioDB.
+            // Off by default: finding a photo means sending the artist's name to TheAudioDB (and Fanart.tv if keyed).
             SheetItem("image", "Artist photos", value = { if (prefs.artistPhotos) "On" else "Off" }, enabled = host.media().enabled,
                 choice = {
                     prefs.artistPhotos = !prefs.artistPhotos
-                    if (prefs.artistPhotos) toast("Artist names are looked up on TheAudioDB to find photos")
+                    if (prefs.artistPhotos) {
+                        val source = if (FanartTv.resolveApiKey(prefs.fanartApiKey, BuildConfig.FANART_API_KEY).isNotEmpty()) {
+                            "TheAudioDB and Fanart.tv"
+                        } else {
+                            "TheAudioDB"
+                        }
+                        toast("Artist names are looked up on $source to find photos")
+                    }
                     heroShown?.let { if (it.media != null) it.backdrop = 0 }
+                    refreshPages()
                     kick()
                 }),
+            SheetItem(
+                "image", "HD artist photos (Fanart.tv)",
+                value = { host.content().fanartStatusLabel() },
+                chevron = true,
+                enabled = host.media().enabled && prefs.artistPhotos,
+            ) { host.editFanartKey() },
             SheetItem("motion", "Motion", value = { if (prefs.motion) "Full" else "Reduced" },
                 choice = { prefs.motion = !prefs.motion; host.settingsChanged("motion") }),
             // The low hum under the intro, which plays at setup and on the first start after a reboot.

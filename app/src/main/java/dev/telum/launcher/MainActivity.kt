@@ -516,7 +516,7 @@ class MainActivity : Activity(), HomeView.Host {
             "credits" -> {
                 val dialog = AlertDialog.Builder(this, R.style.Theme_Telum_Dialog)
                     .setTitle("Credits and privacy")
-                    .setMessage("Telum source: GPL-3.0-only.\n\nInter and Manrope fonts: SIL Open Font License 1.1.\n\nSetup's tick icons: Material Symbols by Google, Apache License 2.0.\n\nWeather by Open-Meteo, CC BY 4.0. Enabling weather sends your chosen city and coordinates to Open-Meteo.\nhttps://open-meteo.com/\nhttps://creativecommons.org/licenses/by/4.0/\n\nOptional artist photos by TheAudioDB. Enabling them sends artist names to TheAudioDB and downloads images from its image hosts.\nhttps://www.theaudiodb.com/\n\nApp artwork comes from installed apps and the addresses they publish. Image hosts receive your IP address and image request. Notification access is used for media sessions; Telum does not store notification contents. No analytics or Telum account.")
+                    .setMessage("Telum source: GPL-3.0-only.\n\nInter and Manrope fonts: SIL Open Font License 1.1.\n\nSetup's tick icons: Material Symbols by Google, Apache License 2.0.\n\nWeather by Open-Meteo, CC BY 4.0. Enabling weather sends your chosen city and coordinates to Open-Meteo.\nhttps://open-meteo.com/\nhttps://creativecommons.org/licenses/by/4.0/\n\nOptional artist photos by TheAudioDB and Fanart.tv. Enabling them sends artist names to TheAudioDB. When a Fanart.tv key is configured, Telum also sends the artist's MusicBrainz ID and key to Fanart.tv and downloads 1080p images from its hosts.\nhttps://www.theaudiodb.com/\nhttps://fanart.tv/\n\nApp artwork comes from installed apps and the addresses they publish. Image hosts receive your IP address and image request. Notification access is used for media sessions; Telum does not store notification contents. No analytics or Telum account.")
                     .setPositiveButton("Close", null).show()
                 dialog.findViewById<android.widget.TextView>(android.R.id.message)?.let {
                     android.text.util.Linkify.addLinks(it, android.text.util.Linkify.WEB_URLS)
@@ -570,6 +570,71 @@ class MainActivity : Activity(), HomeView.Host {
     }
 
     override fun allApps(): List<AppEntry> = apps.all
+
+    override fun editFanartKey() {
+        val input = EditText(ContextThemeWrapper(this, R.style.Theme_Telum_Dialog)).apply {
+            setText(prefs.fanartApiKey)
+            hint = "Fanart.tv project API key"
+            setSelection(text.length)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+                EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            setSingleLine()
+        }
+        val hasBuiltIn = FanartTv.sanitizeKey(BuildConfig.FANART_API_KEY).isNotEmpty()
+        val message = if (hasBuiltIn) {
+            "Optional override. This build already includes a Fanart.tv key. Leave blank to use the built-in key."
+        } else {
+            "Enter a free Fanart.tv project API key for 1080p artist photos. Leave blank to use TheAudioDB."
+        }
+        val builder = AlertDialog.Builder(this, R.style.Theme_Telum_Dialog)
+            .setTitle("HD artist photos (Fanart.tv)")
+            .setMessage(message)
+            .setView(input)
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+        if (prefs.fanartApiKey.isNotEmpty()) builder.setNeutralButton("Clear", null)
+        val dialog = builder.create()
+        fun hideKeyboard() = getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+        fun applyKey(raw: String) {
+            prefs.fanartApiKey = raw
+            content.clearArtistPhotos()
+            home.clearArtistPhotos()
+            home.refreshPages()
+            val active = FanartTv.resolveApiKey(prefs.fanartApiKey, BuildConfig.FANART_API_KEY)
+            home.toast(if (active.isNotEmpty()) "Fanart.tv key saved" else "Using TheAudioDB artist photos")
+        }
+        dialog.setOnDismissListener { hideKeyboard() }
+        dialog.setOnShowListener {
+            val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            val cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            val clear = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+            input.setOnEditorActionListener { _, action, event ->
+                val enter = action == EditorInfo.IME_ACTION_DONE ||
+                    (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_UP)
+                if (!enter) return@setOnEditorActionListener false
+                hideKeyboard()
+                if (input.text.isBlank() && prefs.fanartApiKey.isEmpty()) cancel.requestFocus() else save.performClick()
+                true
+            }
+            save.setOnClickListener {
+                val raw = input.text.toString().trim()
+                if (raw.isNotEmpty() && FanartTv.sanitizeKey(raw).isEmpty()) {
+                    input.error = "Key cannot contain spaces or control characters"
+                    return@setOnClickListener
+                }
+                hideKeyboard()
+                applyKey(raw)
+                dialog.dismiss()
+            }
+            clear?.setOnClickListener {
+                hideKeyboard()
+                applyKey("")
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
 
     override fun editPlace() {
         val setup = onboarding

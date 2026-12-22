@@ -344,7 +344,12 @@ class OnboardingView(
         }
         if (step == 1) {
             space(this, 8)
-            addView(label("Artist photos send artist names to TheAudioDB. Weather sends your city to Open-Meteo.", 11f, muted))
+            val photoHost = if (FanartTv.resolveApiKey(prefs.fanartApiKey, BuildConfig.FANART_API_KEY).isNotEmpty()) {
+                "TheAudioDB and Fanart.tv"
+            } else {
+                "TheAudioDB"
+            }
+            addView(label("Artist photos send artist names to $photoHost. Weather sends your city to Open-Meteo.", 11f, muted))
         }
         // The app page carries its own footer.
         if (step > 0) footer()
@@ -514,8 +519,13 @@ class OnboardingView(
         toggle("idle", "Music idle display", choices.musicIdle,
             if (choices.music) "Shows dimmed album art after a minute without input while music plays." else needsMusic,
             choices.music) { choices.copy(musicIdle = !choices.musicIdle) }
+        val photoHost = if (FanartTv.resolveApiKey(prefs.fanartApiKey, BuildConfig.FANART_API_KEY).isNotEmpty()) {
+            "TheAudioDB and Fanart.tv"
+        } else {
+            "TheAudioDB"
+        }
         toggle("photos", "Artist photos", choices.artistPhotos,
-            if (choices.music) "Shows artist photos while music plays. Artist names are sent to TheAudioDB." else needsMusic,
+            if (choices.music) "Shows artist photos while music plays. Artist names are sent to $photoHost." else needsMusic,
             choices.music) { choices.copy(artistPhotos = !choices.artistPhotos) }
         toggle("weather", "Weather", choices.weather,
             "Shows the forecast for a city you choose. The city is sent to Open-Meteo.") { choices.copy(weather = !choices.weather) }

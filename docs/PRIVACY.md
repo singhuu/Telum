@@ -26,7 +26,7 @@ Permissions and the city are optional. Setup never selects a location for you.
 
 **Weather** is off until you turn it on. A city search sends the search text to the geocoding service of Open-Meteo. Forecast requests send the coordinates of the city that you selected. Telum does not ask for the location permission of the device. Open-Meteo also gets your IP address.
 
-**Artist photos** are off until you turn them on. Telum sends the name of the current artist to TheAudioDB. Then it downloads the image that TheAudioDB gives. The provider and the image host get music information and your IP address. When no photo is found, Telum shows the album art.
+**Artist photos** are off until you turn them on. Telum sends the current artist's name to TheAudioDB. If you configure a Fanart.tv project API key, Telum stores it unencrypted in its private storage. Telum then sends the artist's MusicBrainz ID and that key to `webservice.fanart.tv` and downloads photos from `assets.fanart.tv` or `images.fanart.tv`. When Fanart.tv has no photo, Telum falls back to TheAudioDB. The photo provider and image host receive music information and your IP address. When no photo is found, Telum shows the album art.
 
 **Programme posters and media artwork** can use HTTPS addresses that other apps supply. When Telum downloads such an image, the image host gets the request and your IP address. Telum also uses artwork that an installed app supplies locally. Telum keeps downloaded images in its private storage.
 

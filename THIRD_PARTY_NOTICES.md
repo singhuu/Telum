@@ -26,7 +26,7 @@ Weather data by [Open-Meteo](https://open-meteo.com/), under [CC BY 4.0](https:/
 
 ## Artwork and services
 
-Optional artist photos and data come from [TheAudioDB](https://www.theaudiodb.com/). App icons and banners come from the installed apps. Programme artwork comes from the addresses that the apps publish. Telum does not contain streaming posters or a music catalogue.
+Optional artist photos and data come from [TheAudioDB](https://www.theaudiodb.com/) and, when a project API key is configured, [Fanart.tv](https://fanart.tv/). App icons and banners come from the installed apps. Programme artwork comes from the addresses that the apps publish. Telum does not contain streaming posters or a music catalogue.
 
 ## README pictures
 

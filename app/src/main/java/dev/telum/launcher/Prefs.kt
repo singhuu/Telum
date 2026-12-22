@@ -171,10 +171,18 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("musicIdle", true)
         set(v) = sp.edit().putBoolean("musicIdle", v).apply()
 
-    /** Full-screen artist photos for music, looked up by artist name on TheAudioDB. Off unless chosen. */
+    /** Full-screen artist photos for music, looked up on TheAudioDB (and Fanart.tv when a key is set). Off unless chosen. */
     var artistPhotos: Boolean
         get() = sp.getBoolean("artistPhotos", false)
         set(v) = sp.edit().putBoolean("artistPhotos", v).apply()
+
+    /** Optional user-entered Fanart.tv project API key for 1080p artist backdrops. */
+    var fanartApiKey: String
+        get() = sp.getString("fanartApiKey", "")!!
+        set(v) = sp.edit().apply {
+            val clean = FanartTv.sanitizeKey(v)
+            if (clean.isEmpty()) remove("fanartApiKey") else putString("fanartApiKey", clean)
+        }.apply()
 
     /** Which of an app's rows the hero shows: null automatic (a row with progress), "off", or the row's name. */
     fun rowChoice(pkg: String): String? = sp.getString("row:$pkg", null)
