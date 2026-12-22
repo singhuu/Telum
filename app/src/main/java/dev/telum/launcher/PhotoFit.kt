@@ -71,3 +71,44 @@ internal data class PhotoFit(
         }
     }
 }
+
+/**
+ * Two-slot cross-fade for full-screen music artwork. Turning back to [previous] mid-fade carries on
+ * from its current opacity without jumping, and [previous] is cleared once [fade] settles.
+ */
+internal class PhotoCrossfade<T : Any> {
+    var current: T? = null
+        private set
+    var previous: T? = null
+        private set
+    val fade = Spring(1f, 90f, 1f)
+
+    fun update(target: T?, dt: Float, fullMotion: Boolean): Boolean {
+        if (target !== current) {
+            val f = fade.value.coerceIn(0f, 1f)
+            if (target === previous) {
+                previous = current
+                fade.snap(1f - f)
+            } else {
+                if (f >= 0.5f) previous = current
+                fade.snap(0f)
+            }
+            current = target
+            if (current != null || previous != null) {
+                fade.tune(if (fullMotion) 90f else 400f, 1f)
+                fade.target = 1f
+            } else {
+                fade.snap(1f)
+            }
+        }
+        val busy = fade.step(dt)
+        if (!busy && fade.value > 0.999f) previous = null
+        return busy
+    }
+
+    fun clear() {
+        current = null
+        previous = null
+        fade.snap(1f)
+    }
+}

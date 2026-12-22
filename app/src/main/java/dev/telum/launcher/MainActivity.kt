@@ -459,13 +459,14 @@ class MainActivity : Activity(), HomeView.Host {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (!::home.isInitialized) return
-        // Only when Android is about to kill the process anyway: drop the artwork (about 4 MB)
-        // and ask for a collection so its native memory is returned now. Trimming at milder
+        // Only when Android is about to kill the process anyway: drop cached artwork (tiles and
+        // artist photos) and ask for a collection so native memory is returned now. Trimming at milder
         // levels, as before, made every playback session discard and reload the artwork, and
         // on the SHIELD the discarded bitmaps piled up in the native heap (12 -> 73 MB) because
         // Telum's tiny Java heap rarely triggers a collection.
         if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE && !started) {
             apps.trim()
+            content.trimPhotos()
             home.dropArt()
             pendingReload = true
             System.gc()
