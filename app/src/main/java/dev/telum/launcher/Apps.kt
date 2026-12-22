@@ -27,10 +27,28 @@ import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.Log
 import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
+
+/** Filters [ordered] to visible entries while preserving display order. */
+internal fun <T> visibleInOrder(ordered: List<T>, hiddenKeys: Set<String>, keyOf: (T) -> String): List<T> =
+    if (hiddenKeys.isEmpty()) ordered else ordered.filter { keyOf(it) !in hiddenKeys }
+
+/** Reads exactly [expectedBytes] into [buffer], returning false on short reads or overflow. */
+internal fun readExact(input: InputStream, buffer: ByteArray, expectedBytes: Int): Boolean {
+    if (expectedBytes < 0 || expectedBytes > buffer.size) return false
+    var offset = 0
+    while (offset < expectedBytes) {
+        val count = input.read(buffer, offset, expectedBytes - offset)
+        if (count < 0) return false
+        offset += count
+    }
+    return true
+}
 
 class AppEntry(
     /** Stable identity: "package/activity", or "telum:settings" for the built-in Settings tile. */
@@ -102,10 +120,7 @@ class Apps(private val context: Context, private val prefs: Prefs) {
     var all: List<AppEntry> = emptyList()
         private set
 
-    fun visible(): List<AppEntry> {
-        val hidden = prefs.hidden
-        return all.filter { it.key !in hidden }
-    }
+    fun visible(): List<AppEntry> = visibleInOrder(all, prefs.hidden) { it.key }
 
     /**
      * Rebuilds the list. [onList] fires once with labels (artwork may still be missing), then
@@ -135,22 +150,31 @@ class Apps(private val context: Context, private val prefs: Prefs) {
         val t0 = SystemClock.elapsedRealtime()
         val entries = query()
         val ordered = applyOrder(entries)
-        // Reuse artwork already decoded for unchanged apps.
-        for (e in ordered) artCache[e.key]?.let { (art, glow, mood) -> e.art = art; e.glow = glow; e.mood = mood }
+        val visible = visibleInOrder(ordered, prefs.hidden) { it.key }
+        // Reuse artwork already decoded for unchanged visible apps.
+        for (e in visible) {
+            artCache[e.key]?.let { (art, glow, mood) ->
+                e.mood = mood
+                e.glow = glow
+                e.art = art
+            }
+        }
         // Artwork saved on disk (the usual case after Android reclaimed Telum's memory) is read
-        // before the list is shown, about 20 ms per app, so a restarted home screen appears whole
-        // instead of flashing placeholders that then fade into artwork.
+        // before the list is shown, reusing one byte buffer and skipping hidden apps until unhidden.
         var fromDisk = 0
-        for (e in ordered) {
-            if (gen != generation) return
-            if (e.art != null) continue
-            try {
-                if (diskCache.read(e)) {
-                    fromDisk++
-                    artCache[e.key] = Triple(e.art, e.glow, e.mood)
+        if (visible.any { it.art == null }) {
+            val readBuf = ByteArray(diskCache.readBufferSize)
+            for (e in visible) {
+                if (gen != generation) return
+                if (e.art != null) continue
+                try {
+                    if (diskCache.read(e, readBuf)) {
+                        fromDisk++
+                        artCache[e.key] = Triple(e.art, e.glow, e.mood)
+                    }
+                } catch (t: Throwable) {
+                    Log.w("Telum", "cached artwork failed for ${e.pkg}", t)
                 }
-            } catch (t: Throwable) {
-                Log.w("Telum", "cached artwork failed for ${e.pkg}", t)
             }
         }
         val t1 = SystemClock.elapsedRealtime()
@@ -159,7 +183,7 @@ class Apps(private val context: Context, private val prefs: Prefs) {
             all = ordered
             onList()
         }
-        for (e in ordered) {
+        for (e in visible) {
             if (gen != generation) return
             if (e.art != null) continue
             try {
@@ -171,15 +195,19 @@ class Apps(private val context: Context, private val prefs: Prefs) {
             }
             // Resource failures still get an app-coloured tile and backdrop, without a network call.
             if (e.art == null) {
-                e.art = Art.fallbackTile(e.label, artW, artH, e.mood)
-                e.glow = Art.glow(e.art!!)
+                val art = Art.fallbackTile(e.label, artW, artH, e.mood)
+                e.glow = Art.glow(art)
+                e.art = art
             }
             artCache[e.key] = Triple(e.art, e.glow, e.mood)
             main.post { if (gen == generation) onArt(e) }
         }
-        if (gen == generation) diskCache.prune(ordered)
+        if (gen == generation) {
+            artCache.keys.retainAll(visible.mapTo(HashSet(visible.size)) { it.key })
+            diskCache.prune(ordered)
+        }
         Log.i("Telum", "apps: list and cached artwork ${t1 - t0} ms, new artwork ${SystemClock.elapsedRealtime() - t1} ms " +
-            "(${ordered.size} apps, $fromDisk from cache)")
+            "(${visible.size}/${ordered.size} visible apps, $fromDisk from cache)")
     }
 
     fun close() {
@@ -299,6 +327,7 @@ class Apps(private val context: Context, private val prefs: Prefs) {
     private val diskCache = object {
         private val dir = File(context.cacheDir, "art")
         private val selfUpdated = try { pm.getPackageInfo(context.packageName, 0).lastUpdateTime } catch (_: Exception) { 0L }
+        val readBufferSize: Int = max(artW * artH * 4, GLOW_W * GLOW_H * 4)
 
         private fun stamp(e: AppEntry): String {
             val updated = try { pm.getPackageInfo(e.pkg, 0).lastUpdateTime } catch (_: Exception) { 0L }
@@ -314,7 +343,7 @@ class Apps(private val context: Context, private val prefs: Prefs) {
             dir.listFiles()?.forEach { if (it.name.substringBefore('.') !in keep) it.delete() }
         }
 
-        fun read(e: AppEntry): Boolean {
+        fun read(e: AppEntry, buf: ByteArray): Boolean {
             val f = file(e)
             val meta = File(f.path + ".txt")
             if (!meta.exists()) return false
@@ -322,10 +351,11 @@ class Apps(private val context: Context, private val prefs: Prefs) {
             if (lines.size < 2 || lines[0] != stamp(e)) return false
             val colors = lines[1].split(',').mapNotNull { it.trim().toLongOrNull()?.toInt() }
             if (colors.size != 4) return false
-            val art = readRaw(File(f.path + ".art"), artW, artH) ?: return false
-            e.art = art
+            val art = readRaw(File(f.path + ".art"), artW, artH, buf) ?: return false
+            val glow = readRaw(File(f.path + ".glow"), GLOW_W, GLOW_H, buf) ?: Art.glow(art)
             e.mood = Mood(colors[0], colors[1], colors[2], colors[3])
-            e.glow = readRaw(File(f.path + ".glow"), GLOW_W, GLOW_H) ?: Art.glow(art)
+            e.glow = glow
+            e.art = art
             return true
         }
 
@@ -339,11 +369,14 @@ class Apps(private val context: Context, private val prefs: Prefs) {
             File(f.path + ".txt").writeText(stamp(e) + "\n" + listOf(m.base, m.a, m.b, m.c).joinToString(",") { (it.toLong() and 0xFFFFFFFFL).toString() })
         }
 
-        // Raw pixels: reading 360 KB is far quicker than decoding a PNG on the SHIELD's CPU.
-        private fun readRaw(f: File, w: Int, h: Int): Bitmap? {
-            if (f.length() != w * h * 4L) return null
-            val buf = ByteBuffer.wrap(f.readBytes())
-            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(buf) }
+        // Raw pixels: reading into a shared buffer avoids PNG decode and per-tile heap churn.
+        private fun readRaw(f: File, w: Int, h: Int, buf: ByteArray): Bitmap? {
+            val expected = w * h * 4
+            if (expected > buf.size || f.length() != expected.toLong()) return null
+            val ok = FileInputStream(f).use { readExact(it, buf, expected) }
+            if (!ok) return null
+            val bb = ByteBuffer.wrap(buf, 0, expected)
+            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(bb) }
         }
 
         private fun writeRaw(f: File, b: Bitmap) {
@@ -356,9 +389,10 @@ class Apps(private val context: Context, private val prefs: Prefs) {
     private fun decorate(e: AppEntry) {
         if (e.pkg == TV_SETTINGS) {
             // The stock Settings banner is a 2014 long-shadow design; draw a cleaner one.
-            e.art = Art.settingsTile(artW, artH)
+            val art = Art.settingsTile(artW, artH)
             e.mood = Mood(0xFF07090D.toInt(), 0xFF56637C.toInt(), 0xFF2E3D5C.toInt(), 0xFF6A7690.toInt())
-            e.glow = Art.glow(e.art!!)
+            e.glow = Art.glow(art)
+            e.art = art
             return
         }
         val c = e.component ?: return
@@ -369,21 +403,24 @@ class Apps(private val context: Context, private val prefs: Prefs) {
             try { res.getDrawableForDensity(bannerId, DisplayMetrics.DENSITY_XXHIGH, null) } catch (_: Exception) { null }
         } else null
         val art = Bitmap.createBitmap(artW, artH, Bitmap.Config.ARGB_8888)
+        val mood: Mood
         if (banner != null) {
             Art.drawCover(Canvas(art), banner, artW, artH)
-            e.mood = Palette.appMood(e.pkg, art)
+            mood = Palette.appMood(e.pkg, art)
         } else {
             val iconId = ai.iconResource
             val iconDrawable: Drawable = (if (iconId != 0) {
                 try { res.getDrawableForDensity(iconId, DisplayMetrics.DENSITY_XXXHIGH, null) } catch (_: Exception) { null }
             } else null) ?: ai.loadIcon(pm)
             val icon = Art.roundedIcon(iconDrawable, 160)
-            e.mood = Palette.appMood(e.pkg, icon)
-            Art.composedTile(Canvas(art), icon, e.label, e.mood, artW, artH)
+            mood = Palette.appMood(e.pkg, icon)
+            Art.composedTile(Canvas(art), icon, e.label, mood, artW, artH)
             icon.recycle()
         }
+        val glow = Art.glow(art)
+        e.mood = mood
+        e.glow = glow
         e.art = art
-        e.glow = Art.glow(art)
     }
 }
 

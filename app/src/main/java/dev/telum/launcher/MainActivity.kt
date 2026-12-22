@@ -395,7 +395,7 @@ class MainActivity : Activity(), HomeView.Host {
     }
 
     private fun startHome() {
-        val incomplete = apps.all.isEmpty() || apps.all.any { it.art == null }
+        val incomplete = apps.all.isEmpty() || apps.visible().any { it.art == null }
         if (pendingReload || (incomplete && !apps.loading)) reload()
         weather.refreshIfStale { home.textsChanged(); home.refreshPages() }
         // Rows from other apps, and what they are playing, are followed only while Home is in front.
@@ -562,8 +562,10 @@ class MainActivity : Activity(), HomeView.Host {
 
     override fun unhide(key: String) {
         apps.setHidden(key, false)
-        home.setApps(apps.visible())
+        val visible = apps.visible()
+        home.setApps(visible)
         home.refreshPages()
+        if (visible.any { it.key == key && it.art == null }) reload()
     }
 
     override fun allApps(): List<AppEntry> = apps.all

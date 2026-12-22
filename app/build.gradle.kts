@@ -3,7 +3,16 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val behaviorChecks = listOf("MusicIdlePolicyCheck", "AppSupportCheck", "SpringCheck", "SetupAppsCheck", "ArtBoxBlurCheck", "PhotoFitCheck")
+val behaviorChecks = listOf(
+    "MusicIdlePolicyCheck",
+    "AppSupportCheck",
+    "SpringCheck",
+    "SetupAppsCheck",
+    "ArtBoxBlurCheck",
+    "PhotoFitCheck",
+    "AppsLoadPolicyCheck",
+    "ContentProjectionCheck",
+)
 behaviorChecks.forEach { checkName ->
     tasks.register<JavaExec>(checkName.replaceFirstChar { it.lowercase() }) {
         group = "verification"
