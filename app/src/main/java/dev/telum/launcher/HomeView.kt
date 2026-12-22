@@ -98,6 +98,8 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         const val LONG_PRESS_MS = 480L
         /** How long focus must rest before the backdrop follows it, so held arrows only move tiles. */
         const val DWELL_MS = 180L
+        /** Max time to hold the previous music photo while a new track's artwork or artist photo loads (ms). */
+        const val PHOTO_HOLD_MS = 2500L
         const val LIGHT_SCALE = 4f
     }
 
@@ -183,6 +185,10 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
     private inner class HeroLayer(val app: AppEntry?, var shelf: Shelf?, val index: Int, var media: NowPlaying? = null) {
         val alpha = Spring(0f, 90f, 1f)
         val rise = Spring(0f, 140f, 1f)
+        val since = SystemClock.uptimeMillis()
+        /** Visibility of the right-side album artwork when no artist photo covers the hero. */
+        val art = Spring(0f, 90f, 1f)
+        var artReady = false
         val programme: Programme? get() = shelf?.items?.getOrNull(index)
         val ambient: Boolean get() = shelf == null && media == null
         /** Strings built once, not per frame. */
@@ -225,6 +231,12 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
     private var chipFocused = false
     private val chipShow = Spring(0f, 160f, 1f)
     private val chipFocus = Spring(0f, 420f, 0.8f)
+
+    private val homePhoto = PhotoCrossfade<Bitmap>()
+    private val idlePhoto = PhotoCrossfade<Bitmap>()
+    private var idleTrackKey: String? = null
+    private var idleTrackSince = 0L
+    private var photoHoldUntil = 0L
 
     private val musicIdle = MusicIdlePolicy()
     private val musicIdleOpen = Spring(0f, 90f, 1f)
@@ -383,6 +395,7 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
     }
     private val mediaProgressTick = Runnable { if (canDrawFrames()) kick() }
     private val toastDismissTick = Runnable { if (canDrawFrames()) kick() }
+    private val photoHoldTick = Runnable { if (canDrawFrames()) kick() }
 
     /** One deadline while browsing and one small position change per minute while dimmed. */
     private fun updateMusicIdle() {
@@ -413,6 +426,7 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
             musicIdleOpen.snap(0f)
             removeCallbacks(mediaProgressTick)
             removeCallbacks(toastDismissTick)
+            removeCallbacks(photoHoldTick)
             cancelPressedInput()
         } else kick()
     }
@@ -423,6 +437,7 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         if (visibility != VISIBLE) {
             removeCallbacks(mediaProgressTick)
             removeCallbacks(toastDismissTick)
+            removeCallbacks(photoHoldTick)
         }
     }
 
@@ -431,8 +446,12 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         removeCallbacks(musicIdleShift)
         removeCallbacks(mediaProgressTick)
         removeCallbacks(toastDismissTick)
+        removeCallbacks(photoHoldTick)
         musicIdle.update(SystemClock.uptimeMillis(), false)
         musicIdleOpen.snap(0f)
+        homePhoto.clear()
+        idlePhoto.clear()
+        idleTrackKey = null
         cancelPressedInput()
         super.onDetachedFromWindow()
     }
@@ -462,6 +481,11 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         val url = host.content().artistPhotoUrl(m.artist) ?: return null
         return host.content().photo(url)
     }
+
+    /** True while an artist photo for [m] is being looked up or downloaded. */
+    private fun artistPhotoPending(m: NowPlaying): Boolean =
+        prefs.artistPhotos && m.artist.isNotEmpty() && AppSupport.isMusic(m.pkg) &&
+            host.content().artistPhotoPending(m.artist)
 
     /** The chip shows unless the hero is already showing the track (resting on the player, or its controls). */
     private fun chipWanted(): Boolean {
@@ -548,6 +572,9 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
     /** Releases every tile's hold on artwork bitmaps (called when Android asks for memory). */
     fun dropArt() {
         for (tile in tiles) { tile.shader = null; tile.shaderFor = null }
+        homePhoto.clear()
+        idlePhoto.clear()
+        idleTrackKey = null
     }
 
     fun setActive(on: Boolean) {
@@ -559,8 +586,11 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         } else {
             removeCallbacks(mediaProgressTick)
             removeCallbacks(toastDismissTick)
+            removeCallbacks(photoHoldTick)
             cancelPressedInput()
             musicIdleOpen.snap(0f)
+            idlePhoto.clear()
+            idleTrackKey = null
         }
     }
 
@@ -729,7 +759,24 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
             busy = s.step(dt) or busy
         }
         for (s in cardFocus) busy = s.step(dt) or busy
-        for (l in heroLayers) { busy = l.alpha.step(dt) or busy; busy = l.rise.step(dt) or busy }
+        busy = stepHomePhoto(now, dt) or busy
+        for (l in heroLayers) {
+            busy = l.alpha.step(dt) or busy
+            busy = l.rise.step(dt) or busy
+            l.media?.let { m ->
+                if (l === heroShown) {
+                    val hold = artistPhotoPending(m) && now - l.since < PHOTO_HOLD_MS
+                    val show = photoFor(m) == null && !hold
+                    if (!l.artReady) {
+                        l.art.snap(if (show) 1f else 0f)
+                        l.artReady = true
+                    }
+                    l.art.tune(if (prefs.motion) 90f else 400f, 1f)
+                    l.art.target = if (show) 1f else 0f
+                }
+                busy = l.art.step(dt) or busy
+            }
+        }
         heroLayers.removeAll { it !== heroShown && it.alpha.target == 0f && it.alpha.value < 0.002f }
         for (g in glows) busy = g.alpha.step(dt) or busy
         glows.removeAll { it.alpha.target == 0f && it.alpha.value < 0.002f }
@@ -926,10 +973,18 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         // Nothing drifts on its own: once the springs settle the frame loop stops.
         if (moving && prefs.motion) t += dt
         updateMusicIdle()
+        photoHoldUntil = 0L
         val idleBusy = musicIdleOpen.step(dt)
         val idle = musicIdleOpen.value.coerceIn(0f, 1f)
         val homeVisible = idle < 0.999f
         val busy = if (homeVisible) stepAll(dt) else false
+        val idlePhotoBusy = if (idle > 0.001f) stepIdlePhoto(up, dt) else {
+            if (!musicIdle.dimmed) {
+                idlePhoto.clear()
+                idleTrackKey = null
+            }
+            false
+        }
 
         if (homeVisible) {
             val layer = if (idle > 0.001f) cv.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), ((1f - idle) * 255).toInt()) else cv.save()
@@ -949,7 +1004,7 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
 
         // Drawing the sheet can move a target (it scrolls the focused row into view), so check the
         // springs again: a target set after the step must still get its frames.
-        val again = idleBusy || (homeVisible && (busy || moving || !sheetPill.atRest || !menuPill.atRest || pages.any { !it.scroll.atRest }))
+        val again = idleBusy || idlePhotoBusy || (homeVisible && (busy || moving || !sheetPill.atRest || !menuPill.atRest || pages.any { !it.scroll.atRest }))
         if (!awakeLogged && up - max(awakeSince, lastKeyAt) > 5000L) {
             awakeLogged = true
             traceKicks = 3
@@ -957,6 +1012,7 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         }
         removeCallbacks(mediaProgressTick)
         removeCallbacks(toastDismissTick)
+        removeCallbacks(photoHoldTick)
         if (again && canDrawFrames()) {
             postInvalidateOnAnimation()
         } else {
@@ -965,6 +1021,10 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
                 // Dismiss a settled toast on time without keeping the frame loop running.
                 if (homeVisible && toastText != null && toastS.target > 0f) {
                     postDelayed(toastDismissTick, (toastUntil - SystemClock.uptimeMillis()).coerceAtLeast(0L))
+                }
+                // Release a held previous music photo once the fetch deadline passes.
+                if (photoHoldUntil > 0L) {
+                    postDelayed(photoHoldTick, (photoHoldUntil - SystemClock.uptimeMillis()).coerceAtLeast(0L))
                 }
                 // A playing track's position moves on: one frame a second while the hero shows it.
                 val m = heroShown?.media
@@ -975,22 +1035,73 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         }
     }
 
+    private fun armPhotoHold(deadline: Long) {
+        photoHoldUntil = if (photoHoldUntil == 0L) deadline else min(photoHoldUntil, deadline)
+    }
+
+    private fun stepHomePhoto(now: Long, dt: Float): Boolean {
+        val shown = heroShown
+        val m = if (prefs.artistPhotos) shown?.media else null
+        val target = if (m == null) null else {
+            val ready = photoFor(m)?.shaded
+            when {
+                ready != null -> ready
+                artistPhotoPending(m) && now - shown!!.since < PHOTO_HOLD_MS -> {
+                    armPhotoHold(shown.since + PHOTO_HOLD_MS)
+                    homePhoto.current
+                }
+                else -> null
+            }
+        }
+        return homePhoto.update(target, dt, prefs.motion)
+    }
+
+    private fun stepIdlePhoto(now: Long, dt: Float): Boolean {
+        val track = nowPlaying() ?: run { idlePhoto.clear(); idleTrackKey = null; return false }
+        if (track.key != idleTrackKey) {
+            idleTrackKey = track.key
+            idleTrackSince = now
+        }
+        val withinHold = now - idleTrackSince < PHOTO_HOLD_MS
+        val photo = photoFor(track)?.plain
+        val target = when {
+            photo != null -> photo
+            artistPhotoPending(track) && withinHold -> {
+                armPhotoHold(idleTrackSince + PHOTO_HOLD_MS)
+                idlePhoto.current
+            }
+            else -> {
+                val art = track.art ?: track.artUri?.let { host.content().art(it, forMusic = true) }
+                if (art == null && idlePhoto.current != null && withinHold) {
+                    armPhotoHold(idleTrackSince + PHOTO_HOLD_MS)
+                    idlePhoto.current
+                } else art
+            }
+        }
+        return idlePhoto.update(target, dt, prefs.motion)
+    }
+
+    private fun drawIdleArtwork(cv: Canvas, art: Bitmap, alpha: Float) {
+        val a = (68f * alpha).toInt().coerceIn(0, 68)
+        if (a <= 0) return
+        val scale = max(width.toFloat() / art.width, height.toFloat() / art.height) * 1.08f
+        val dx = px(if (idleShift and 1 == 0) -8f else 8f)
+        val dy = px(if (idleShift and 2 == 0) -6f else 6f)
+        photoMatrix.setScale(scale, scale)
+        photoMatrix.postTranslate((width - art.width * scale) / 2f + dx, (height - art.height * scale) / 2f + dy)
+        bmpPaint.alpha = a
+        cv.drawBitmap(art, photoMatrix, bmpPaint)
+        bmpPaint.alpha = 255
+    }
+
     /** Dark artwork, no progress bar or clock. Infrequent shifts reduce fixed bright details. */
     private fun drawIdleMusic(cv: Canvas, alpha: Float) {
         val track = nowPlaying() ?: return
         val layer = if (alpha < 0.999f) cv.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (alpha * 255).toInt()) else cv.save()
         cv.drawColor(Color.BLACK)
-        val art = photoFor(track)?.plain ?: track.art ?: track.artUri?.let { host.content().art(it, forMusic = true) }
-        if (art != null) {
-            val scale = max(width.toFloat() / art.width, height.toFloat() / art.height) * 1.08f
-            val dx = px(if (idleShift and 1 == 0) -8f else 8f)
-            val dy = px(if (idleShift and 2 == 0) -6f else 6f)
-            photoMatrix.setScale(scale, scale)
-            photoMatrix.postTranslate((width - art.width * scale) / 2f + dx, (height - art.height * scale) / 2f + dy)
-            bmpPaint.alpha = 68
-            cv.drawBitmap(art, photoMatrix, bmpPaint)
-            bmpPaint.alpha = 255
-        }
+        val fade = idlePhoto.fade.value.coerceIn(0f, 1f)
+        idlePhoto.previous?.let { drawIdleArtwork(cv, it, 1f - fade) }
+        idlePhoto.current?.let { drawIdleArtwork(cv, it, fade) }
         // The text changes corners and inset each minute, even during a very long track.
         val right = idleShift and 1 != 0
         val top = idleShift and 2 != 0
@@ -1019,13 +1130,14 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         topFocus.forEachIndexed { i, sp -> s("top$i", sp) }
         mediaFocus.forEachIndexed { i, sp -> s("mediaFocus$i", sp) }
         cardFocus.forEachIndexed { i, sp -> s("card$i", sp) }
-        heroLayers.forEachIndexed { i, l -> s("heroLayer$i.alpha", l.alpha); s("heroLayer$i.rise", l.rise) }
+        heroLayers.forEachIndexed { i, l -> s("heroLayer$i.alpha", l.alpha); s("heroLayer$i.rise", l.rise); s("heroLayer$i.art", l.art) }
         glows.forEachIndexed { i, g -> s("glow$i.alpha", g.alpha) }
         pages.forEachIndexed { i, p -> s("page$i.scroll", p.scroll) }
         for ((n, sp) in listOf("scroll" to scroll, "hero" to hero, "moodT" to moodT, "press" to pressS, "nudgeX" to nudgeX,
             "nudgeY" to nudgeY, "lift" to lift, "menuOpen" to menuOpen, "menuPill" to menuPill, "sheetOpen" to sheetOpen,
             "sheetPill" to sheetPill, "pageSwap" to pageSwap, "toast" to toastS, "queueOpen" to queueOpen,
-            "queueScroll" to queueScroll, "mediaOpen" to mediaOpen, "chipShow" to chipShow, "chipFocus" to chipFocus)) s(n, sp)
+            "queueScroll" to queueScroll, "mediaOpen" to mediaOpen, "chipShow" to chipShow, "chipFocus" to chipFocus,
+            "homePhoto" to homePhoto.fade, "idlePhoto" to idlePhoto.fade)) s(n, sp)
         if (wantMood != null) out += "mood waiting"
         wantHeroSig?.let { out += "hero waiting (${it.substringBefore('|')})" }
         if (toastText != null) out += "toast up"
@@ -1115,10 +1227,10 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         } else {
             paintLight(cv)
         }
-        drawArtistPhotos(cv)
         fill.shader = noiseShader
         cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
         fill.shader = null
+        drawArtistPhotos(cv)
     }
 
     private fun paintLight(cv: Canvas) {
@@ -1175,24 +1287,28 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
 
     private val photoMatrix = Matrix()
 
+    private fun drawFullPhoto(cv: Canvas, photo: Bitmap, alpha: Float) {
+        val a = (alpha * 255f).toInt().coerceIn(0, 255)
+        if (a <= 1) return
+        val s = max(width.toFloat() / photo.width, height.toFloat() / photo.height)
+        photoMatrix.setScale(s, s)
+        photoMatrix.postTranslate((width - photo.width * s) / 2f, (height - photo.height * s) / 2f)
+        bmpPaint.alpha = a
+        cv.drawBitmap(photo, photoMatrix, bmpPaint)
+        bmpPaint.alpha = 255
+    }
+
     /**
      * Artist photos (opt-in) fill the screen at full resolution behind the hero, with legibility
-     * shading already baked in when the photo is sized and cached.
+     * shading already baked in at 32-bit colour when the photo is sized and cached.
      */
     private fun drawArtistPhotos(cv: Canvas) {
-        if (!prefs.artistPhotos) return
-        for (l in heroLayers) {
-            val m = l.media ?: continue
-            val a = l.alpha.value.coerceIn(0f, 1f) * hero.value
-            if (a < 0.01f) continue
-            val photo = photoFor(m)?.shaded ?: continue
-            val s = max(width.toFloat() / photo.width, height.toFloat() / photo.height)
-            photoMatrix.setScale(s, s)
-            photoMatrix.postTranslate((width - photo.width * s) / 2f, (height - photo.height * s) / 2f)
-            bmpPaint.alpha = (a * 255).toInt()
-            cv.drawBitmap(photo, photoMatrix, bmpPaint)
-            bmpPaint.alpha = 255
-        }
+        val h = hero.value.coerceIn(0f, 1f)
+        if (h < 0.01f) return
+        val f = homePhoto.fade.value.coerceIn(0f, 1f)
+        // Keep previous opaque under an incoming photo so the blurred backdrop does not bleed through mid-fade.
+        homePhoto.previous?.let { drawFullPhoto(cv, it, if (homePhoto.current != null) h else h * (1f - f)) }
+        homePhoto.current?.let { drawFullPhoto(cv, it, h * f) }
     }
 
     private fun drawGlow(cv: Canvas, g: Bitmap, alpha: Float) {
@@ -1332,11 +1448,12 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         // The artwork, large, melting into the right of the screen over its own blurred backdrop.
         // With artist photos on, the photo fills the screen instead (see drawArtistPhotos).
         val textMax = px(600f)
-        if (photoFor(m) == null) {
+        val artAlpha = (a * l.art.value.coerceIn(0f, 1f)).toInt()
+        if (artAlpha > 1) {
             visualsFor(m)?.let { v ->
                 val side = px(380f)
                 rf3.set(width - side, dy - px(8f), width.toFloat(), dy - px(8f) + side)
-                bmpPaint.alpha = a
+                bmpPaint.alpha = artAlpha
                 cv.drawBitmap(v.faded, null, rf3, bmpPaint)
                 bmpPaint.alpha = 255
             }
