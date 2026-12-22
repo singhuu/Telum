@@ -112,6 +112,16 @@ class IntroView(
      */
     private class Lockup(val mark: FloatArray, val word: FloatArray, val bitmap: Bitmap)
 
+    private class Program(val id: Int, withWord: Boolean = false) {
+        val time = GLES30.glGetUniformLocation(id, "uTime")
+        val motion = GLES30.glGetUniformLocation(id, "uMotion")
+        val skip = GLES30.glGetUniformLocation(id, "uSkip")
+        val mark = GLES30.glGetUniformLocation(id, "uMark")
+        val wordRect = GLES30.glGetUniformLocation(id, "uWordRect")
+        val res = GLES30.glGetUniformLocation(id, "uRes")
+        val word = if (withWord) GLES30.glGetUniformLocation(id, "uWord") else -1
+    }
+
     private fun lockup(height: Int): Lockup {
         val h = height.toFloat()
         // The mark in the icon's 96-unit grid: Telum's radius is 6.5, and the mark reaches 6.5
@@ -155,8 +165,8 @@ class IntroView(
         private var revealed = false
         private var done = false
         private var failed = false
-        private var scene = 0
-        private var stars = 0
+        private var scene: Program? = null
+        private var stars: Program? = null
         private var wordTex = 0
         private var width = 0
         private var height = 0
@@ -178,9 +188,10 @@ class IntroView(
 
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
             try {
+                wordTex = 0
                 val common = source("common.glsl")
-                scene = program(common, "scene.vert", "scene.frag")
-                stars = program(common, "stars.vert", "stars.frag")
+                scene = Program(program(common, "scene.vert", "scene.frag"), withWord = true)
+                stars = Program(program(common, "stars.vert", "stars.frag"))
                 val vao = IntArray(1)
                 GLES30.glGenVertexArrays(1, vao, 0)
                 GLES30.glBindVertexArray(vao[0])
@@ -221,7 +232,9 @@ class IntroView(
             now = (clock - start) / 1e9f
             val t = now
             val lock = lock
-            if (failed || lock == null) {
+            val scene = scene
+            val stars = stars
+            if (failed || lock == null || scene == null || stars == null) {
                 GLES30.glClearColor(0f, 0f, 0f, 0f)
                 GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
                 return
@@ -244,29 +257,29 @@ class IntroView(
             }
 
             GLES30.glDisable(GLES30.GL_BLEND)
-            GLES30.glUseProgram(scene)
+            GLES30.glUseProgram(scene.id)
             common(scene, t, lock)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, wordTex)
-            GLES30.glUniform1i(GLES30.glGetUniformLocation(scene, "uWord"), 0)
+            GLES30.glUniform1i(scene.word, 0)
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
 
             if (motion) {
                 GLES30.glEnable(GLES30.GL_BLEND)
                 GLES30.glBlendFuncSeparate(GLES30.GL_ONE, GLES30.GL_ONE, GLES30.GL_ZERO, GLES30.GL_ONE)
-                GLES30.glUseProgram(stars)
+                GLES30.glUseProgram(stars.id)
                 common(stars, t, lock)
                 GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, STAR_COUNT)
             }
         }
 
-        private fun common(program: Int, t: Float, lock: Lockup) {
-            GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uTime"), t)
-            GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMotion"), if (motion) 1f else 0f)
-            GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uSkip"), skipAt)
-            GLES30.glUniform4fv(GLES30.glGetUniformLocation(program, "uMark"), 1, lock.mark, 0)
-            GLES30.glUniform4fv(GLES30.glGetUniformLocation(program, "uWordRect"), 1, lock.word, 0)
-            GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uRes"), width.toFloat(), height.toFloat())
+        private fun common(program: Program, t: Float, lock: Lockup) {
+            GLES30.glUniform1f(program.time, t)
+            GLES30.glUniform1f(program.motion, if (motion) 1f else 0f)
+            GLES30.glUniform1f(program.skip, skipAt)
+            GLES30.glUniform4fv(program.mark, 1, lock.mark, 0)
+            GLES30.glUniform4fv(program.wordRect, 1, lock.word, 0)
+            GLES30.glUniform2f(program.res, width.toFloat(), height.toFloat())
         }
 
         /** Frame pacing for the record: the intro runs on its own surface, outside gfxinfo. */

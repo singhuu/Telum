@@ -510,6 +510,14 @@ object Art {
         return out
     }
 
+    /** Precomputed elliptical falloff for [glow], avoiding per-call sqrt work. */
+    private val glowEdge = FloatArray(Apps.GLOW_W * Apps.GLOW_H) { i ->
+        val x = (i % Apps.GLOW_W + 0.5f) / Apps.GLOW_W * 2f - 1f
+        val y = (i / Apps.GLOW_W + 0.5f) / Apps.GLOW_H * 2f - 1f
+        val d = Math.sqrt((x * x + y * y).toDouble()).toFloat()
+        1f - smooth(0.45f, 1f, d)
+    }
+
     /**
      * Downscales and blurs the artwork, keeping only its coloured parts: white text and black
      * backgrounds fade to transparent, so the backdrop glows in the logo's own colours.
@@ -520,29 +528,35 @@ object Art {
         val small = Bitmap.createScaledBitmap(art, w, h, true)
         val px = IntArray(w * h)
         small.getPixels(px, 0, w, 0, 0, w, h)
-        small.recycle()
+        if (small !== art) small.recycle()
         val hsv = FloatArray(3)
         val alpha = FloatArray(px.size)
+        var alphaSum = 0.0
         for (i in px.indices) {
             Color.colorToHSV(px[i], hsv)
-            alpha[i] = min(1f, max(0f, (hsv[1] - 0.12f) * 1.6f)) * min(1f, hsv[2] * 2.2f)
+            val a = min(1f, max(0f, (hsv[1] - 0.12f) * 1.6f)) * min(1f, hsv[2] * 2.2f)
+            alpha[i] = a
+            alphaSum += a
+            if (a > 0f) {
+                hsv[1] = min(1f, hsv[1] * 1.15f)
+                hsv[2] = 0.55f + 0.3f * hsv[2]
+                px[i] = Color.HSVToColor(0, hsv) and 0x00FFFFFF
+            } else {
+                px[i] = 0
+            }
         }
         // Artwork that is colour edge to edge (a red or blue banner) would flood the screen; cap
         // the total light so every app glows with similar strength.
-        val coverage = alpha.average().toFloat()
+        val coverage = (alphaSum / px.size).toFloat()
         val gain = if (coverage > 0.22f) 0.22f / coverage else 1f
         for (i in px.indices) {
-            Color.colorToHSV(px[i], hsv)
-            // Elliptical falloff so the glow has no edges.
-            val x = (i % w + 0.5f) / w * 2f - 1f
-            val y = (i / w + 0.5f) / h * 2f - 1f
-            val d = Math.sqrt((x * x + y * y).toDouble()).toFloat()
-            val edge = 1f - smooth(0.45f, 1f, d)
-            hsv[1] = min(1f, hsv[1] * 1.15f)
-            hsv[2] = 0.55f + 0.3f * hsv[2]
-            px[i] = Color.HSVToColor((alpha[i] * gain * edge * 255).toInt().coerceIn(0, 255), hsv)
+            val a = alpha[i]
+            if (a > 0f) {
+                val outA = (a * gain * glowEdge[i] * 255f).toInt().coerceIn(0, 255)
+                px[i] = (outA shl 24) or px[i]
+            }
         }
-        repeat(3) { boxBlur(px, w, h, 3) }
+        boxBlur(px, w, h, 3, repeats = 3)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(px, 0, w, 0, 0, w, h)
         return out
@@ -572,7 +586,7 @@ object Art {
         Canvas(out).drawBitmap(art, crop(art, w, h), Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
         val px = IntArray(w * h)
         out.getPixels(px, 0, w, 0, 0, w, h)
-        repeat(3) { boxBlur(px, w, h, 4) }
+        boxBlur(px, w, h, 4, repeats = 3)
         out.setPixels(px, 0, w, 0, 0, w, h)
         return out
     }
@@ -602,28 +616,103 @@ object Art {
         return t * t * (3f - 2f * t)
     }
 
-    /** Separable box blur on premultiplied-ish ARGB (alpha-weighted so edges don't darken). */
-    private fun boxBlur(px: IntArray, w: Int, h: Int, r: Int) {
-        val tmp = IntArray(px.size)
-        fun pass(src: IntArray, dst: IntArray, horizontal: Boolean) {
-            val lines = if (horizontal) h else w
-            val len = if (horizontal) w else h
-            for (line in 0 until lines) {
-                for (i in 0 until len) {
-                    var a = 0f; var rr = 0f; var g = 0f; var b = 0f; var n = 0
-                    for (k in -r..r) {
-                        val j = (i + k).coerceIn(0, len - 1)
-                        val c = if (horizontal) src[line * w + j] else src[j * w + line]
-                        val ca = Color.alpha(c) / 255f
-                        a += ca; rr += Color.red(c) * ca; g += Color.green(c) * ca; b += Color.blue(c) * ca; n++
+    /**
+     * Separable O(w*h) sliding-window integer box blur on alpha-weighted ARGB pixels (so
+     * transparent edges do not darken), reusing a single [scratch] buffer across [repeats].
+     */
+    internal fun boxBlur(
+        px: IntArray,
+        w: Int,
+        h: Int,
+        r: Int,
+        repeats: Int = 1,
+        scratch: IntArray = IntArray(w * h),
+    ) {
+        if (w <= 0 || h <= 0 || r <= 0 || repeats <= 0) return
+        val size = w * h
+        require(px.size >= size && scratch.size >= size)
+        val n = 2 * r + 1
+        val lastX = w - 1
+        val lastY = h - 1
+        repeat(repeats) {
+            // Horizontal pass: px -> scratch
+            for (y in 0 until h) {
+                val row = y * w
+                val rowLast = row + lastX
+                val c0 = px[row]
+                val a0 = c0 ushr 24
+                var sumA = (r + 1) * a0
+                var sumR = sumA * ((c0 ushr 16) and 0xFF)
+                var sumG = sumA * ((c0 ushr 8) and 0xFF)
+                var sumB = sumA * (c0 and 0xFF)
+                for (k in 1..r) {
+                    val c = px[if (k < w) row + k else rowLast]
+                    val a = c ushr 24
+                    sumA += a
+                    sumR += ((c ushr 16) and 0xFF) * a
+                    sumG += ((c ushr 8) and 0xFF) * a
+                    sumB += (c and 0xFF) * a
+                }
+                for (x in 0 until w) {
+                    scratch[row + x] = if (sumA > 0) {
+                        ((sumA / n) shl 24) or ((sumR / sumA) shl 16) or ((sumG / sumA) shl 8) or (sumB / sumA)
+                    } else 0
+                    if (x < lastX) {
+                        val outC = px[if (x > r) row + x - r else row]
+                        val outA = outC ushr 24
+                        val inX = x + r + 1
+                        val inC = px[if (inX < w) row + inX else rowLast]
+                        val inA = inC ushr 24
+                        sumA += inA - outA
+                        sumR += ((inC ushr 16) and 0xFF) * inA - ((outC ushr 16) and 0xFF) * outA
+                        sumG += ((inC ushr 8) and 0xFF) * inA - ((outC ushr 8) and 0xFF) * outA
+                        sumB += (inC and 0xFF) * inA - (outC and 0xFF) * outA
                     }
-                    val outA = a / n
-                    val c = if (a > 0f) Color.argb((outA * 255).toInt(), (rr / a).toInt(), (g / a).toInt(), (b / a).toInt()) else 0
-                    if (horizontal) dst[line * w + i] = c else dst[i * w + line] = c
+                }
+            }
+            // Vertical pass: scratch -> px
+            val initInRow = (if (r + 1 < h) r + 1 else lastY) * w
+            val lastRow = lastY * w
+            for (x in 0 until w) {
+                val colLast = lastRow + x
+                val c0 = scratch[x]
+                val a0 = c0 ushr 24
+                var sumA = (r + 1) * a0
+                var sumR = sumA * ((c0 ushr 16) and 0xFF)
+                var sumG = sumA * ((c0 ushr 8) and 0xFF)
+                var sumB = sumA * (c0 and 0xFF)
+                var initPtr = x
+                for (k in 1..r) {
+                    if (k < h) initPtr += w
+                    val c = scratch[initPtr]
+                    val a = c ushr 24
+                    sumA += a
+                    sumR += ((c ushr 16) and 0xFF) * a
+                    sumG += ((c ushr 8) and 0xFF) * a
+                    sumB += (c and 0xFF) * a
+                }
+                var dst = x
+                var outPtr = x
+                var inPtr = initInRow + x
+                for (y in 0 until h) {
+                    px[dst] = if (sumA > 0) {
+                        ((sumA / n) shl 24) or ((sumR / sumA) shl 16) or ((sumG / sumA) shl 8) or (sumB / sumA)
+                    } else 0
+                    if (y < lastY) {
+                        if (y > r) outPtr += w
+                        val outC = scratch[outPtr]
+                        val outA = outC ushr 24
+                        val inC = scratch[inPtr]
+                        val inA = inC ushr 24
+                        if (inPtr < colLast) inPtr += w
+                        sumA += inA - outA
+                        sumR += ((inC ushr 16) and 0xFF) * inA - ((outC ushr 16) and 0xFF) * outA
+                        sumG += ((inC ushr 8) and 0xFF) * inA - ((outC ushr 8) and 0xFF) * outA
+                        sumB += (inC and 0xFF) * inA - (outC and 0xFF) * outA
+                        dst += w
+                    }
                 }
             }
         }
-        pass(px, tmp, true)
-        pass(tmp, px, false)
     }
 }

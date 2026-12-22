@@ -8,6 +8,8 @@ val behaviorChecks = listOf(
     "AppSupportCheck",
     "SpringCheck",
     "SetupAppsCheck",
+    "ArtBoxBlurCheck",
+    "PhotoFitCheck",
     "AppsLoadPolicyCheck",
     "ContentProjectionCheck",
 )
