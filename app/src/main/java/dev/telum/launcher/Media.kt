@@ -11,6 +11,9 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 
 /**
@@ -22,6 +25,8 @@ class TrackVisuals(val wash: Bitmap, val faded: Bitmap, val glow: Bitmap, val mo
         fun of(art: Bitmap): TrackVisuals? = try {
             TrackVisuals(Art.wash(art), Art.faded(art), Art.glow(art), Palette.moodOf(art))
         } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
             null
         }
     }
@@ -59,6 +64,22 @@ class NowPlaying(
         subtitle == other.subtitle && artist == other.artist && playing == other.playing && position == other.position &&
         duration == other.duration && updatedAt == other.updatedAt && speed == other.speed && art === other.art &&
         artUri == other.artUri && canNext == other.canNext && canPrevious == other.canPrevious
+
+    internal fun withArt(art: Bitmap?, artUri: String?): NowPlaying = NowPlaying(
+        pkg = pkg,
+        title = title,
+        subtitle = subtitle,
+        artist = artist,
+        playing = playing,
+        position = position,
+        duration = duration,
+        updatedAt = updatedAt,
+        speed = speed,
+        art = art,
+        artUri = artUri,
+        canNext = canNext,
+        canPrevious = canPrevious,
+    )
 }
 
 /**
@@ -72,6 +93,11 @@ class Media(private val context: Context, private val prefs: Prefs) {
     private val component = ComponentName(context, MediaListener::class.java)
     private val sessions = context.getSystemService(MediaSessionManager::class.java)
     private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "telum-media").apply { priority = Thread.NORM_PRIORITY - 1 }
+    }
+    private val artEpoch = AtomicLong()
+    private val uriEpoch = AtomicLong()
 
     private var granted = check()
     private var listening = false
@@ -86,12 +112,52 @@ class Media(private val context: Context, private val prefs: Prefs) {
     /** Scaled-down session artwork, and what the hero makes from it, for the current track only. */
     private var artFor: String? = null
     private var artGeneration: Int? = null
+    private var artPending = false
     private var artSmall: Bitmap? = null
     private var visuals: TrackVisuals? = null
     /** The previous track's visuals too, so its fade-out keeps its own artwork. */
     private val recent = LinkedHashMap<String, TrackVisuals>()
+    /** Visuals for artwork named by address (rare: most sessions hand over the image itself). */
+    private val uriVisuals = object : LinkedHashMap<String, TrackVisuals>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TrackVisuals>) = size > 3
+    }
+    private val uriLoading = HashSet<String>()
+    private val uriFailed = object : LinkedHashMap<String, Int>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>) = size > 16
+    }
 
     fun visualsFor(key: String): TrackVisuals? = recent[key]
+
+    /**
+     * Visuals for URI-loaded artwork if ready; otherwise builds them on the background worker
+     * and invokes [onReady] on the main thread when finished.
+     */
+    fun visualsForUri(uri: String, art: Bitmap, onReady: () -> Unit): TrackVisuals? {
+        uriVisuals[uri]?.let { return it }
+        val gen = art.generationId
+        if (!listening || !enabled || uriFailed[uri] == gen || !uriLoading.add(uri)) return null
+        val epoch = uriEpoch.get()
+        try {
+            worker.execute {
+                if (uriEpoch.get() != epoch) return@execute
+                val built = TrackVisuals.of(art)
+                main.post {
+                    if (uriEpoch.get() != epoch || !listening || !enabled) return@post
+                    uriLoading.remove(uri)
+                    if (built != null) {
+                        uriFailed.remove(uri)
+                        uriVisuals[uri] = built
+                        onReady()
+                    } else {
+                        uriFailed[uri] = gen
+                    }
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            uriLoading.remove(uri)
+        }
+        return null
+    }
 
     private fun check(): Boolean = try {
         context.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(component)
@@ -118,7 +184,18 @@ class Media(private val context: Context, private val prefs: Prefs) {
         }
     }
 
+    private fun cancelArtWork() {
+        artEpoch.incrementAndGet()
+        if (artPending) {
+            artPending = false
+            artGeneration = null
+        }
+    }
+
     fun stop() {
+        cancelArtWork()
+        uriEpoch.incrementAndGet()
+        uriLoading.clear()
         if (listening) {
             try { sessions.removeOnActiveSessionsChangedListener(listener) } catch (_: Exception) {}
             listening = false
@@ -132,8 +209,17 @@ class Media(private val context: Context, private val prefs: Prefs) {
         stop()
         active = null
         now = null
-        artFor = null; artGeneration = null; artSmall = null; visuals = null; recent.clear()
+        artFor = null; artGeneration = null; artPending = false; artSmall = null; visuals = null
+        recent.clear()
+        uriVisuals.clear()
+        uriFailed.clear()
         onChange?.invoke()
+    }
+
+    fun close() {
+        stop()
+        onChange = null
+        worker.shutdownNow()
     }
 
     fun playPause() {
@@ -172,6 +258,7 @@ class Media(private val context: Context, private val prefs: Prefs) {
         val changedSession = active?.sessionToken != c?.sessionToken
         active = c
         val next = c?.let { build(it, metadataChanged || changedSession) }
+        if (next == null) cancelArtWork()
         // Home redraws only when something it shows has changed.
         if (if (next == null) now == null else next.sameAs(now)) return
         now = next
@@ -189,19 +276,53 @@ class Media(private val context: Context, private val prefs: Prefs) {
         val state = s?.state ?: PlaybackState.STATE_NONE
         val actions = s?.actions ?: 0L
         val key = "${c.packageName}|$title|$subtitle"
+        val fallbackUri = m.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: m.getString(MediaMetadata.METADATA_KEY_ART_URI) ?: m.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
         val changedTrack = key != artFor
         val bmp = if (changedTrack || refreshArtwork) {
             m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: m.getBitmap(MediaMetadata.METADATA_KEY_ART)
                 ?: m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         } else null
         if (changedTrack || (refreshArtwork && bmp?.generationId != artGeneration)) {
+            val epoch = artEpoch.incrementAndGet()
             artFor = key
-            artGeneration = bmp?.generationId
-            artSmall = bmp?.let { scaled(it) }
-            visuals = artSmall?.let { TrackVisuals.of(it) }
-            recent.remove(key)
-            visuals?.let { recent[key] = it }
-            while (recent.size > 2) recent.remove(recent.keys.first())
+            val bmpGen = bmp?.generationId
+            artGeneration = bmpGen
+            if (changedTrack || bmp == null) {
+                artSmall = null
+                visuals = null
+                recent.remove(key)
+            }
+            if (bmp != null) {
+                artPending = true
+                try {
+                    worker.execute {
+                        if (artEpoch.get() != epoch) return@execute
+                        val small = try { scaled(bmp) } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+                        if (artEpoch.get() != epoch) return@execute
+                        val built = small?.let { TrackVisuals.of(it) }
+                        main.post {
+                            if (artEpoch.get() != epoch || !listening || !enabled) return@post
+                            if (artFor != key || artGeneration != bmpGen) return@post
+                            artPending = false
+                            artSmall = small
+                            visuals = built
+                            recent.remove(key)
+                            built?.let { recent[key] = it }
+                            while (recent.size > 2) recent.remove(recent.keys.first())
+                            val current = now
+                            if (current != null && current.key == key) {
+                                now = current.withArt(small, if (small != null) null else fallbackUri)
+                                onChange?.invoke()
+                            }
+                        }
+                    }
+                } catch (_: RejectedExecutionException) {
+                    artPending = false
+                }
+            } else {
+                artPending = false
+            }
         }
         return NowPlaying(
             pkg = c.packageName,
@@ -214,8 +335,7 @@ class Media(private val context: Context, private val prefs: Prefs) {
             updatedAt = s?.lastPositionUpdateTime ?: 0L,
             speed = s?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
             art = artSmall,
-            artUri = if (artSmall != null) null else (m.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
-                ?: m.getString(MediaMetadata.METADATA_KEY_ART_URI) ?: m.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)),
+            artUri = if (artSmall != null || artPending) null else fallbackUri,
             canNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
             canPrevious = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
         )
