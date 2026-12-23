@@ -19,8 +19,9 @@ When you do the setup again from **Control centre**, **Exit setup** deletes the 
 
 - A city search sends the search text immediately.
 - A change to an Android permission takes effect immediately.
+- Linking a Plex account takes effect immediately and stays linked.
 
-Permissions and the city are optional. Setup never selects a location for you.
+Permissions, the city, and the Plex link are optional. Setup never selects a location for you.
 
 ## Optional network features
 

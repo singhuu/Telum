@@ -10,7 +10,7 @@ Run this command. The release workflow also runs the checks for the release buil
 ./gradlew :app:behaviorChecks :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease
 ```
 
-The behavior checks run on the Java virtual machine. They examine the idle timer, the app profiles, the app selection in setup, and the animation settling. They do not examine a TV device.
+The nine behavior checks run on the Java virtual machine. They examine the idle timer, app profiles, setup app selection, animation settling, and artwork blur. They also examine artist-photo sizing and cross-fade, hidden-app artwork loading, TV listings projections, and Plex parsing. They do not examine a TV device.
 
 ## APK identity
 
@@ -71,7 +71,7 @@ The behavior checks run on the Java virtual machine. They examine the idle timer
 ## Remote and lifecycle
 
 - Move to each tile. Open an app and return.
-- Hold OK to move a tile. Hide an app and show it again.
+- Hold OK to move a tile. Hide an app, restart Telum, and show the app again. Its artwork loads.
 - Open and close **Control centre**. Open **All settings**.
 - Examine Home, Back, the media buttons, the volume, and voice search with the actual remote.
 - Leave Home without input. Make sure that Telum does not draw continuously and writes no watchdog log. Examine again after you return from an app and after the screensaver.
@@ -81,7 +81,7 @@ The behavior checks run on the Java virtual machine. They examine the idle timer
 - Select **Run setup again** in **Control centre**. Change the apps, the order, the features, the rows, and the city.
 - Select **Exit setup**. The live settings do not change. Each screen between the welcome screen and the closing screen shows this button. It is on the right of the main button. On **Choose a style**, it is the only button. No screen shows a Back button.
 - Do it again and select **Save and Enter**. All the changes apply together.
-- Android permission changes stay. Setup does not undo them.
+- Android permission changes and a linked Plex account stay. Setup does not undo them.
 
 ## Music idle display
 
@@ -89,6 +89,7 @@ The behavior checks run on the Java virtual machine. They examine the idle timer
 - Push an arrow, OK, or Back. The first push shows Home again and opens no app. The next push moves normally.
 - Examine play, pause, skip, and volume. Pause or the end of the session shows Home again. A dialog or another app stops the idle timer.
 - Examine missing artwork, late artwork, a track change, and new artwork for the same track. Turn artist photos off and on.
+- Change tracks while artist photos are on. The photo cross-fades on Home and the dim display without a flash of album art or black.
 - Wait through an artwork move and the screensaver timeout. Telum must not keep the display on.
 - Set **Music idle display** to off with music controls on. The dim display does not show.
 

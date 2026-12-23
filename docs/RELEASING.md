@@ -148,3 +148,5 @@ The repository does not contain device diagnostics, backups, screenshots of acco
 TheAudioDB has [API terms](https://www.theaudiodb.com/docs_terms_of_use.php). They make a difference between free use and distribution through an app store. Read the current terms before you publish Telum through an app store. The source uses the documented shared free API key. Do not put a private key in the repository.
 
 Open-Meteo has [terms of use](https://open-meteo.com/en/terms) and attribution requirements. Make sure that your distribution agrees with their service plans. The app shows the attribution of the provider. The source license does not give rights to third-party artwork or services.
+
+The optional Plex link uses the Plex account and personal server of the user. Do not put a private key or token in the repository. Keep the notice that Telum has no relation with Plex, Inc.

@@ -155,7 +155,7 @@ If the result is `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, do not remove Telum yours
 
 ### Stage 8: setup
 
-The user does the setup with the remote. Tell the user what each screen does. Do not select options for the user. Tell the user to stop at **Make Telum your Home?** if they want to try Telum first.
+The user does the setup with the remote. Use [step 8](INSTALL.md#8-do-the-telum-setup) for the screen sequence. Tell the user what each screen does. Do not select options for the user. **Final touches** does not show when **Music controls**, **Live Activities**, and **Weather** are off. Tell the user to stop at **Make Telum your Home?** if they want to try Telum first.
 
 ### Stage 9: Home
 

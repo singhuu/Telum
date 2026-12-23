@@ -10,6 +10,15 @@ You can move and hide app tiles. You select which app content shows. Weather and
 
 These are differences in layout and control. They do not depend on a speed increase. Streaming apps still control their own content and advertisements.
 
+## Version 0.2.0
+
+| Check | Result | Limit |
+| --- | --- | --- |
+| Build checks | Nine behavior checks, debug and release builds, and debug and release lint passed. Lint reported zero errors. | Build checks do not test a TV device. |
+| SHIELD TV | Debug builds with the 0.2.0 features operated on a SHIELD TV during development. | The release notes give the tests of the signed release APK. |
+
+Version 0.2.0 moves album art blur and artist-photo shading off the UI thread. It also skips artwork decoding for hidden apps, projects TV listings queries, removes idle toast polling, and caches intro shader uniforms. No new controlled frame-time benchmark exists for version 0.2.0.
+
 ## Version 0.1.0
 
 | Check | Result | Limit |
@@ -22,7 +31,7 @@ The emulator does not give useful frame times for the intro. It translates OpenG
 
 ## Earlier builds
 
-These results come from earlier source revisions. They do not prove the performance of version 0.1.0.
+These results come from earlier source revisions. They do not prove the performance of later versions.
 
 Emulator, 19 October 2026, Android TV 11 x86, release optimization with a local test key:
 
@@ -42,7 +51,7 @@ SHIELD TV, Android 11, product `mdarcy`, identified by the owner as a SHIELD TV 
 
 The memory values of the original home screen changed after a restart and a package cleanup. The uptime and the installed software were different between those measurements. Later Telum builds also had different features.
 
-No controlled comparison of version 0.1.0 and the original home screen exists. A percentage for speed or memory has no evidence.
+No controlled comparison of Telum and the original home screen exists. A percentage for speed or memory has no evidence.
 
 Telum does not improve video decoding, network streaming, or the recovery of a streaming app. The dim display does not prove protection against screen burn-in.
 

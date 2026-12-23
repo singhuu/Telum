@@ -18,8 +18,8 @@ Telum takes its name from a historical name for the star Gamma Sagittae. See the
 | --- | --- |
 | Your apps come first | Large app tiles are easy to use with a remote. Hold OK on a tile to move it or hide it. |
 | No added advertisements | Telum adds no sponsored rows, no analytics, and no account. Streaming apps control their own advertisements. |
-| Guided setup | At the first start, you select your apps, put them in order, and select a style. You can do the setup again at any time. |
-| Content is optional | You select if Home shows app content, music controls, weather, and artist photos. |
+| Guided setup | At the first start, you select your apps, put them in order, and select a style. A small Home shows each change immediately. You can do the setup again at any time. |
+| Content is optional | You select if Home shows Live Activities, Plex titles to continue, music controls, weather, and artist photos. |
 | Backgrounds follow your apps | Known services have their own colors. Other apps use colors from their artwork. |
 | A dim music display | When music plays and you do not touch the remote for 60 seconds, dim album art or an artist photo replaces the tiles. |
 | Animations stop when settled | Telum stops drawing when the screen does not change. See [test results and limits](docs/PERFORMANCE.md). |
@@ -115,7 +115,7 @@ Do not install a Telum APK from a different website. The **Source code** files o
 | Other Android TV and Google TV devices, Android 10 or newer | Telum can operate as an app. The Home change depends on the device software. The guides tell you what to do if the device does not let Telum become the Home app. |
 | Android 9 or older | Not supported. |
 
-Telum shows each installed app that has a TV launch activity. The tile and background colors of Netflix do not need a subscription. App content and recommendations depend on the app, your account, your region, and the device software. Telum cannot show content that an app does not share. See [app support](docs/APPS.md).
+Telum shows each installed app that has a TV launch activity. The tile and background colors of Netflix do not need a subscription. App content and recommendations depend on the app, your account, your region, and the device software. Telum cannot show content that an app does not share. The optional Plex link is the one exception. It reads titles to continue from your own Plex Media Server. See [app support](docs/APPS.md).
 
 ## Update or remove Telum
 
@@ -125,7 +125,7 @@ To remove Telum, first restore your previous Home app. Then uninstall Telum. See
 
 ## Privacy
 
-Telum has no account of its own, analytics, or telemetry. Weather, artist photos, and the Plex link are off until you turn them on. Their providers get requests only when you turn on the related feature. See [privacy](docs/PRIVACY.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+Telum has no account of its own, analytics, or telemetry. Weather, artist photos, and the Plex link are off until you turn them on. Their providers get requests only when you turn on or link the related feature. See [privacy](docs/PRIVACY.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Build from source
 
