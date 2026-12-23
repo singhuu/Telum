@@ -218,7 +218,7 @@ class SetupAppsView(
 
     private fun refreshRows() {
         val chosen = saved.selected.size
-        count.text = "$chosen of ${names.size} selected"
+        count.text = resources.getString(R.string.setup_apps_count, chosen, names.size)
         count.contentDescription = resources.getQuantityString(R.plurals.setup_apps_selected, names.size, chosen, names.size)
         arrange.text = if (arranging) "Done" else "Reorder"
         setAvailable(all, !arranging && chosen < names.size)
