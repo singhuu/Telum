@@ -141,10 +141,11 @@ If ADB cannot connect and Telum does not open, this guide has no tested recovery
 | --- | --- | --- |
 | No music controls | Notification access is off, or the music app has no media session. | Give notification access to **Telum music controls**. Start music in the app. |
 | No dim music display | The music app is not a known music app, **Music idle display** is off, or the remote was used. | See the supported music apps in [app support](APPS.md). Wait 60 seconds without the remote. |
-| No Live Activities | TV listings access is off, or the app shares no rows. | Allow TV listings access. Many apps share no rows. This is not an installation problem. |
+| No Live Activities | TV listings access is off, the app is not in the top row of Home, or the app shares no rows. | Allow TV listings access. Put the app in the top row of Home. Many apps share no rows. This is not an installation problem. |
 | Plex shows only recommendations | No Plex account is linked. | Do the procedure in [Plex continue watching](APPS.md#plex-continue-watching). |
+| **Plex account** does not show in setup or **Control centre** | Plex is not installed, or Plex is not in the top row of Home during setup. | Install Plex. In setup, put Plex in the first five selected apps and allow TV listings access. In **Control centre** › **Telum**, set **Live Activities** to on. |
 | **Plex account** shows **Server offline** | The server is off, or Telum cannot connect to it securely. | Turn on the server. In the network settings of the server, make sure that **Secure connections** is not **Disabled**. Some routers block `plex.direct` addresses. Then return to Home. |
-| **Plex account** shows **Linked**, but no Plex row shows | The account has no title to continue, or the Plex row is off. | Play a title for some minutes in Plex. Set Plex to **Automatic** in **What each app shows**. |
+| **Plex account** shows **Linked**, but no Plex row shows | The account has no title to continue, Plex is not in the top row of Home, or the Plex row is off. | Put Plex in the top row of Home. Play a title for some minutes in Plex. Set Plex to **Automatic** in **What each app shows**. |
 | No artist photo | No photo exists, or the network request failed. | Album art shows in place of the photo. This is correct. |
 | No weather | **Weather** is off, no city is set, or no internet connection. | Set **Weather** to on. Select **Weather city**. |
 

@@ -361,18 +361,18 @@ Use the remote for these screens. The arrows move the highlight. OK selects. Bac
 
 Steps 3 to 7 show a list on the left and a small Home on the right. The small Home shows each selection immediately. It uses a sample track and sample weather.
 
-1. An intro with stars plays. Push OK or an arrow to skip it. The volume buttons do not skip it. Devices without OpenGL ES 3.0 do not show the intro.
+1. An intro with stars plays. Push OK, Back, or an arrow to skip it. The volume buttons do not skip it. Devices without OpenGL ES 3.0 do not show the intro.
 2. On the welcome screen, select **Next**. **Next** shows after four seconds.
 3. On **Bring over your favourites**, push OK on an app to add it or remove it. All apps are selected at the start. Push OK on **All apps** to select all the apps. If all the apps are selected, this removes all of them from the selection.
 4. To change the order, hold OK on a selected app. Its row turns light green and shows **OK to place**. Push Up or Down to move the app. Push OK to place it, or push Back to cancel. The first five selected apps fill the top row of Home. When you are done, push Right. The highlight moves to **Continue**. Push OK.
 5. On **Choose a style**, move the highlight to **Recommended** or **Minimal**. The small Home shows that style. Push OK to select it. Telum saves your selection and shows the next screen.
 6. To change single settings, select **Customise** in place of step 5. The **Features** screen shows. Push OK on a setting to change it. Left and Right also change it. The small Home shows the result. Select **Continue** when you are done.
 7. **Final touches** shows only if **Music controls**, **Live Activities**, or **Weather** is on. Push OK on a row to connect the feature, or skip it. You can connect it later.
-   - **Music controls** shows **Open Settings**. On SHIELD TV, Telum then shows the path to the setting.
-   - **Live Activities** shows **Allow access**. After you allow it, the list also shows the apps in the top row of Home that share content. Push OK on an app to select what it shows.
+   - **Music controls** shows **Open Settings**. On SHIELD TV, Telum shows a dialog with the path to the setting. Select **Open Settings**.
+   - **Live Activities** shows **Allow access**. After you allow it, the list also shows the apps in the top row of Home that share content. Push OK on an app to select what it shows. If Plex is in the top row, **Plex account** also shows. Select it and enter the code at [plex.tv/link](https://plex.tv/link).
    - **Weather city** shows **Choose city**.
 
-   A connected feature shows **Connected** or the name of the city. Until then, the small Home shows the feature faintly. When you are done, select **Finish**.
+   A connected feature shows **Connected**, **Linked**, or the name of the city. Until then, the small Home shows the feature faintly. When you are done, select **Finish**.
 8. The closing screen shows **Enter Telum** after four seconds. Select it.
 9. Telum asks **Make Telum your Home?** Go to step 9.
 
@@ -380,7 +380,7 @@ Apps that you do not select stay installed. You find them in **Control centre** 
 
 To open **Control centre** from Home:
 
-1. Push Up. The highlight moves to **Search** in the top bar.
+1. Push Up. If an app row or music controls open first, push Up again. The highlight moves to **Search** in the top bar.
 2. Push Right. The highlight moves to **Control centre**.
 3. Push OK.
 
@@ -495,9 +495,9 @@ Open **Control centre** › **Telum**. Setup also offers these features.
 | Feature | Setup |
 | --- | --- |
 | Music controls | Set **Music controls** to on. In Android settings, give notification access to **Telum music controls**. On SHIELD TV, select **Special app access** › **Notification access** › **Telum music controls**. Start music in a music app. Then push Home. |
-| Music idle display | Music controls must be on. Set **Music idle display** to on. Play music in Spotify, YouTube Music, Amazon Music, or TuneIn. Do not touch the remote for 60 seconds. Dim album art shows. Push an arrow to show the tiles. |
+| Music idle display | Music controls must be on. Set **Music idle display** to on. Play music in Spotify, YouTube Music, Amazon Music, or TuneIn. Do not touch the remote for 60 seconds. Dim album art or an artist photo shows. Push an arrow to show the tiles. |
 | Live Activities | Set **Live Activities** to on. Allow TV listings access when Android asks. Select the rows in **What each app shows**. Each app decides what it shares. |
-| Plex titles to continue | Set **Live Activities** to on. Open **Plex account**. Enter the code at [plex.tv/link](https://plex.tv/link). See [Plex continue watching](APPS.md#plex-continue-watching). |
+| Plex titles to continue | The Plex app must be installed and **Live Activities** must be on. Open **Plex account** and enter the code at [plex.tv/link](https://plex.tv/link). Telum connects to plex.tv and your Plex Media Server. See [Plex continue watching](APPS.md#plex-continue-watching). |
 | Artist photos | Music controls must be on. Set **Artist photos** to on. Telum sends artist names to TheAudioDB. Album art shows when no photo is available. |
 | Weather | Set **Weather** to on. Select **Weather city** and find your city. Telum sends the city to Open-Meteo. |
 | Intro sound | Set **Intro sound** to on or off. |

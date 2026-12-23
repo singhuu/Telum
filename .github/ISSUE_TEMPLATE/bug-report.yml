@@ -44,7 +44,7 @@ body:
     id: features
     attributes:
       label: Features that are on
-      description: For example, Live Activities, Music controls, Music idle display, Artist photos, Weather.
+      description: For example, Live Activities, Plex account, Music controls, Music idle display, Artist photos, Weather.
   - type: textarea
     id: logs
     attributes:
