@@ -15,7 +15,7 @@ These are differences in layout and control. They do not depend on a speed incre
 | Check | Result | Limit |
 | --- | --- | --- |
 | Build checks | Nine behavior checks, debug and release builds, and debug and release lint passed. Lint reported zero errors. | Build checks do not test a TV device. |
-| SHIELD TV | Debug builds with the 0.2.0 features operated on a SHIELD TV during development. | The release notes give the tests of the signed release APK. |
+| SHIELD TV | Debug builds with the Plex link and the artist-photo changes operated on a SHIELD TV during development. Tests on a computer examined the new setup. | The release notes give the tests of the signed release APK. |
 
 Version 0.2.0 moves album art blur and artist-photo shading off the UI thread. It also skips artwork decoding for hidden apps, projects TV listings queries, removes idle toast polling, and caches intro shader uniforms. No new controlled frame-time benchmark exists for version 0.2.0.
 
