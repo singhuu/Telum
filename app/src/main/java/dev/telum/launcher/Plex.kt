@@ -166,7 +166,11 @@ class Plex(private val prefs: Prefs) {
         val cancelled = AtomicBoolean()
         fun tell(state: PlexLink, token: String? = null) = main.post {
             if (cancelled.get()) return@post
-            if (token != null) prefs.plexToken = token
+            if (token != null) {
+                prefs.plexToken = token
+                // Setup may have saved Plex's recommendations as the row to show. Linking asks for this one.
+                prefs.setRowChoice(PLEX_APP, null)
+            }
             update(state)
         }
         io.execute {
