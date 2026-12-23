@@ -24,8 +24,6 @@ internal class PlexItem(val viewedAt: Long, val programme: Programme)
 
 /** What Plex sends, parsed into the types above. Malformed JSON throws. */
 internal object PlexApi {
-    private val CONTINUE_HUBS = setOf("home.continue", "home.ondeck")
-
     fun pin(json: String): PlexPin = JSONObject(json).let { PlexPin(it.getLong("id"), checkNotNull(it.str("code")), it.getLong("expiresIn")) }
 
     /** Null until the user has entered the code. */
@@ -46,18 +44,16 @@ internal object PlexApi {
         )
     }
 
-    /** Films and episodes to continue, in the server's order. The endpoint can return other hubs too. */
+    /** Films and episodes to continue, in the server's order. */
     fun continueWatching(json: String, serverId: String, address: String): List<PlexItem> {
-        val metadata = JSONObject(json).optJSONObject("MediaContainer")?.optJSONArray("Hub").objects()
-            .filter { it.str("hubIdentifier") in CONTINUE_HUBS }
-            .flatMap { it.optJSONArray("Metadata").objects() }
+        val metadata = JSONObject(json).getJSONObject("MediaContainer").optJSONArray("Metadata").objects()
         // An unwatched next episode has no view time. It counts as recent as the item after it, so
         // merging with another server doesn't sink it to the end.
         var viewedAt = 0L
         return metadata.asReversed().mapNotNull { m ->
             viewedAt = m.optLong("lastViewedAt", viewedAt)
             programme(m, serverId, address)?.let { PlexItem(viewedAt, it) }
-        }.asReversed().distinctBy { it.programme.key }
+        }.asReversed()
     }
 
     /** One server keeps its own order; several are merged, most recently watched first. */
@@ -239,7 +235,7 @@ class Plex(private val prefs: Prefs) {
         for (address in addresses) {
             if (epoch != generation) return null
             try {
-                val body = request("$address/hubs/continueWatching?count=20", server.token).second
+                val body = request("$address/hubs/continueWatching/items", server.token).second
                 return address to PlexApi.continueWatching(body, server.id, address)
             } catch (_: Exception) {} // Asleep or not reachable this way: try the next address.
         }

@@ -72,7 +72,7 @@ New app versions, settings, accounts, and regions can share different rows. A mi
 
 ## Plex continue watching
 
-The Plex app shares only recommendations with Android TV. On a device with a current Google Play Store, it sends the titles to continue to a Google service. Only Google apps can read that service. Thus Telum reads the titles to continue from your Plex Media Server.
+On a SHIELD, version 2026.24.1 of the Plex app shared only recommendations with Android TV. The code of that version sends the titles to continue to a Google service. Other apps cannot read that service. Thus Telum reads the titles to continue from your Plex Media Server.
 
 This feature is off until you link your Plex account. To link it:
 

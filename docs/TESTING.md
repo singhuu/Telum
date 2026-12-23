@@ -75,7 +75,7 @@ The behavior checks run on the Java virtual machine. They examine the idle timer
 - Link a Plex account that has a personal server. The titles to continue show, with posters and progress. Select one. The Plex app opens that title at the saved position.
 - Play a different Plex title and return to Home. The row changes.
 - Stop the Plex server and return to Home. The rows of the other apps show without delay. **Plex account** shows **Server offline**.
-- Select **Unlink**. The Plex row goes away. Telum is not in the device list of the Plex account.
+- Select **Unlink**. The Plex row goes away. A message tells you if Plex also signed Telum out.
 
 ## Privacy and network
 
