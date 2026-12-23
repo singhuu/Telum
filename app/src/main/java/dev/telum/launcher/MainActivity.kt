@@ -471,6 +471,7 @@ class MainActivity : Activity(), HomeView.Host {
         }
         pendingReload = false
         apps.load(
+            hiddenToo = onboarding != null,
             onList = {
                 val setup = onboarding
                 if (setup != null) setup.appsChanged(apps.all) else home.setApps(apps.visible())
@@ -507,7 +508,7 @@ class MainActivity : Activity(), HomeView.Host {
             "credits" -> {
                 val dialog = AlertDialog.Builder(this, R.style.Theme_Telum_Dialog)
                     .setTitle("Credits and privacy")
-                    .setMessage("Telum source: GPL-3.0-only.\n\nInter and Manrope fonts: SIL Open Font License 1.1.\n\nSetup's tick icons: Material Symbols by Google, Apache License 2.0.\n\nWeather by Open-Meteo, CC BY 4.0. Enabling weather sends your chosen city and coordinates to Open-Meteo.\nhttps://open-meteo.com/\nhttps://creativecommons.org/licenses/by/4.0/\n\nOptional artist photos by TheAudioDB. Enabling them sends artist names to TheAudioDB and downloads images from its image hosts.\nhttps://www.theaudiodb.com/\n\nApp artwork comes from installed apps and the addresses they publish. Image hosts receive your IP address and image request. Notification access is used for media sessions; Telum does not store notification contents. No analytics or Telum account.")
+                    .setMessage("Telum source: GPL-3.0-only.\n\nInter and Manrope fonts: SIL Open Font License 1.1.\n\nSetup's tick icons: Material Symbols by Google, Apache License 2.0. Its portrait of Claude Debussy: Nadar, about 1908, public domain.\n\nWeather by Open-Meteo, CC BY 4.0. Enabling weather sends your chosen city and coordinates to Open-Meteo.\nhttps://open-meteo.com/\nhttps://creativecommons.org/licenses/by/4.0/\n\nOptional artist photos by TheAudioDB. Enabling them sends artist names to TheAudioDB and downloads images from its image hosts.\nhttps://www.theaudiodb.com/\n\nApp artwork comes from installed apps and the addresses they publish. Image hosts receive your IP address and image request. Notification access is used for media sessions; Telum does not store notification contents. No analytics or Telum account.")
                     .setPositiveButton("Close", null).show()
                 dialog.findViewById<android.widget.TextView>(android.R.id.message)?.let {
                     android.text.util.Linkify.addLinks(it, android.text.util.Linkify.WEB_URLS)

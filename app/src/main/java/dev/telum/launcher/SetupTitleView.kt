@@ -92,7 +92,7 @@ class SetupTitleView(
         headY = markY + dp(28f) - headMetrics.ascent
         glowY = headY - headHeight / 3f
         glow.shader = RadialGradient(w / 2f, glowY, w * .42f,
-            intArrayOf(Color.argb(70, 164, 228, 211), Color.argb(34, 139, 120, 214), Color.TRANSPARENT),
+            intArrayOf(Color.argb(56, 164, 228, 211), Color.argb(24, 139, 120, 214), Color.argb(0, 139, 120, 214)),
             floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP)
         val band = size * 2.2f
         // The accent colour: white light would not show on white letters.
@@ -117,9 +117,9 @@ class SetupTitleView(
         // A soft light behind the headline that breathes while the sequence plays.
         val breath = if (motion && t < DURATION) .88f + .12f * sin(t / 650f) else 1f
         glow.alpha = (255 * phase(t, 0, 1400) * breath).toInt()
-        // Squashed into a wide ellipse that fades out inside the view, so no edge shows.
+        // A wide ellipse. It reaches past the view, which setup lets it do.
         val radius = width * .42f
-        val squash = minOf(.5f, minOf(glowY, height - glowY) / radius)
+        val squash = .55f
         canvas.save()
         canvas.scale(1f, squash, cx, glowY)
         canvas.drawCircle(cx, glowY, radius, glow)
