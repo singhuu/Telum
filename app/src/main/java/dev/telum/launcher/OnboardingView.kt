@@ -2,29 +2,27 @@ package dev.telum.launcher
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 
-/** Native focusable controls keep setup usable with a remote, touch and accessibility services. */
+/**
+ * First-run setup, and setup again from Control centre. Each page is a list on the left. On the
+ * right, the small Home of [SetupStage] stays from page to page and shows every choice at once.
+ */
 @SuppressLint("ViewConstructor") // Created by MainActivity with its settings and callbacks, never from XML.
 class OnboardingView(
     context: Context,
     private val prefs: Prefs,
     private val host: Host,
     showIntro: Boolean = true,
-) : LinearLayout(context) {
+) : FrameLayout(context) {
     interface Host {
         fun musicReady(): Boolean
         fun watchingReady(): Boolean
@@ -34,8 +32,6 @@ class OnboardingView(
         fun linkPlex()
         fun chooseCity()
         fun retryApps()
-        /** The steps to notification access on this device, for the screen Telum opens. */
-        fun musicSteps(): List<String>
         fun previewActivities(result: (Map<String, List<Shelf>>) -> Unit)
         fun finish(choices: SetupChoices, selection: SetupApps)
         fun exit()
@@ -44,35 +40,52 @@ class OnboardingView(
     private companion object {
         /** When the title's button appears. The title's own sequence runs a second longer. */
         const val TITLE_ACTION_MS = 4000L
+        const val APPS = 0
+        const val STYLE = 1
+        const val FEATURES = 2
+        const val CONNECT = 3
         val BACKGROUNDS = listOf("dynamic", "aurora", "ocean", "sunset", "forest", "graphite")
+        val AURORA = intArrayOf(0xFF2BB39A.toInt(), 0xFF4A56C8.toInt(), 0xFFB04AA8.toInt())
+        val ARROWS = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)
+        val OK = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A)
     }
 
-    private val ink = Color.rgb(244, 246, 252)
     private val muted = Color.rgb(168, 181, 201)
-    private val accent = Color.rgb(164, 228, 211)
     private var choices = prefs.setupDraft()
     private var step = prefs.setupStep
     private val replay = prefs.onboardingComplete
-    private var scroller: ScrollView? = null
-    private val controls = mutableMapOf<String, View>()
-    /** Rows of the settings lists, in order. They route Up and Down themselves. */
-    private val options = mutableListOf<View>()
-    private var sideTitle: TextView? = null
-    private var sideText: TextView? = null
+
+    private val stage = SetupStage(context)
+    /** The page's own part: the list on the left and a caption under the small Home. */
+    private val page = FrameLayout(context)
+    private val panel = column()
+    private val caption = TextView(context)
+    private var noted = ""
+    /** The opening and closing titles. */
+    private val cover = column()
+    private var list: SetupList? = null
+    private val buttons = mutableListOf<TextView>()
+
     private var entries = emptyList<AppEntry>()
     private var inventoryLoaded = false
     private var inventoryChanged = false
-    /** Final touches changed during a fade; it renders again when the fade ends. */
+    /** Final touches changed during a fade; it refreshes when the fade ends. */
     private var connectionsChanged = false
-    private var picker: SetupAppsView? = null
     private var selection = prefs.setupApps()
     private var transitioning = false
     private var titling = false
     private var opening = false
     private var titleAction: View? = null
-    private var connectionsFrom = 1
+    private var connectionsFrom = STYLE
     private var shelves: Map<String, List<Shelf>>? = null
     private var previewing = false
+
+    /** The app picked up with a long OK, and the order to go back to. */
+    private var moving: String? = null
+    private var beforeMove: SetupApps? = null
+    /** The OK that picked the app up is still down; only the next one places it. */
+    private var canPlace = false
+
     // Declared before init, which posts it for the opening title.
     private val revealAction = Runnable {
         val action = titleAction ?: return@Runnable
@@ -82,10 +95,20 @@ class OnboardingView(
     }
 
     init {
-        orientation = VERTICAL
-        setPadding(dp(40), dp(22), dp(40), dp(18))
-        background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.rgb(19, 36, 48), Color.rgb(12, 17, 28), Color.rgb(33, 25, 44)))
+        addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        panel.gravity = Gravity.CENTER_VERTICAL
+        panel.clipChildren = false
+        panel.clipToPadding = false
+        page.clipChildren = false
+        panel.setPadding(0, dp(40), 0, dp(40))
+        page.addView(panel, LayoutParams(dp(318), LayoutParams.MATCH_PARENT).apply { marginStart = dp(34) })
+        page.addView(caption, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addView(page, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        cover.gravity = Gravity.CENTER
+        // The title's glow is taller than the title.
+        cover.clipChildren = false
+        addView(cover, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        stage.show(SetupScene(choices))
         if (showIntro) {
             alpha = 0f
             title(opening = true)
@@ -93,8 +116,17 @@ class OnboardingView(
         } else render()
     }
 
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        // Centred under the small Home, whose place follows the screen's shape.
+        val x = stage.captionCentre - caption.measuredWidth / 2
+        caption.layout(x, stage.captionTop, x + caption.measuredWidth, stage.captionTop + caption.measuredHeight)
+    }
+
     private fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
-    private fun label(value: String, size: Float, color: Int = ink, weight: Int = 500) = TextView(context).apply {
+    private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun label(view: TextView, value: String, size: Float, color: Int, weight: Int) = view.apply {
         text = value
         textSize = size
         setTextColor(color)
@@ -102,54 +134,46 @@ class OnboardingView(
         includeFontPadding = false
     }
 
-    private fun panel(color: Int, stroke: Int = Color.TRANSPARENT) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = dp(14).toFloat()
-        setStroke(dp(2), stroke)
-    }
-
-    private fun column() = LinearLayout(context).apply { orientation = VERTICAL }
-    private fun row() = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-    private fun space(parent: LinearLayout, height: Int) = parent.addView(View(context), LayoutParams(1, dp(height)))
-
-    private fun interactive(view: View, key: String, selected: Boolean = false, action: () -> Unit) {
-        controls[key] = view
-        view.id = View.generateViewId()
-        view.isFocusable = true
-        view.isClickable = true
-        view.setOnClickListener { if (!transitioning && (!titling || key == "title")) action() }
-        val stroke = dp(2)
-        val bg = panel(Color.rgb(25, 33, 46), if (selected) accent else Color.rgb(52, 62, 78))
-        view.background = bg
-        view.setOnFocusChangeListener { _, focused ->
-            bg.setColor(if (focused) Color.rgb(42, 62, 73) else Color.rgb(25, 33, 46))
-            bg.setStroke(stroke, if (focused) ink else if (selected) accent else Color.rgb(52, 62, 78))
+    /** Home's round controls as a button: a light wash, and white with dark words when highlighted. */
+    private fun button(title: String, action: () -> Unit): TextView = label(TextView(context), title, 15f, Color.WHITE, 700).apply {
+        val shape = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0x24FFFFFF) }
+        id = generateViewId()
+        gravity = Gravity.CENTER
+        isSingleLine = true
+        minWidth = dp(120)
+        setPadding(dp(20), 0, dp(20), 0)
+        background = shape
+        isFocusable = true
+        isClickable = true
+        defaultFocusHighlightEnabled = false
+        setOnClickListener { if (!transitioning) action() }
+        setOnFocusChangeListener { view, focused ->
+            shape.setColor(if (focused) Color.WHITE else 0x24FFFFFF)
+            setTextColor(if (focused) SetupList.DARK else Color.WHITE)
+            view.animate().scaleX(if (focused) 1.04f else 1f).scaleY(if (focused) 1.04f else 1f).setDuration(120L).start()
+            if (focused && !titling) showScene(null)
         }
     }
 
-    /** One line, as wide as its words: "Continue with Recommended" must never wrap. */
-    private fun button(title: String, key: String, action: () -> Unit) = label(title, 14f, ink, 700).apply {
-        gravity = Gravity.CENTER
-        maxLines = 1
-        minWidth = dp(120)
-        setPadding(dp(24), 0, dp(24), 0)
-        interactive(this, key, action = action)
-    }
-
-    private fun fadeTo(out: Long = 220L, back: Long = 320L, after: () -> Unit) {
+    /** Fades one page or title out and the next one in. The small Home stays where it is. */
+    private fun fadeTo(out: Long = 170L, back: Long = 260L, forward: Boolean = true, after: () -> Unit) {
         if (transitioning) return
         transitioning = true
-        animate().cancel()
-        animate().alpha(0f).setDuration(if (choices.motion) out else 70L).withEndAction {
+        val shift = if (choices.motion) dp(if (forward) 20 else -20).toFloat() else 0f
+        val leaving = if (titling) cover else page
+        leaving.animate().cancel()
+        leaving.animate().alpha(0f).translationX(if (titling) 0f else -shift).setDuration(if (choices.motion) out else 70L).withEndAction {
             after()
             if (!isAttachedToWindow) return@withEndAction
-            animate().alpha(1f).setDuration(if (choices.motion) back else 80L)
-                .withEndAction {
-                    transitioning = false
-                    if (titling) return@withEndAction
-                    if (step == 0 && inventoryChanged) render()
-                    else if (step == 3 && connectionsChanged) render(focusedKey())
-                }.start()
+            val arriving = if (titling) cover else page
+            arriving.alpha = 0f
+            arriving.translationX = if (titling) 0f else shift
+            arriving.animate().alpha(1f).translationX(0f).setDuration(if (choices.motion) back else 80L).withEndAction {
+                transitioning = false
+                if (titling) return@withEndAction
+                if (step == APPS && inventoryChanged) render()
+                else if (step == CONNECT && connectionsChanged) refresh()
+            }.start()
         }.start()
     }
 
@@ -161,20 +185,20 @@ class OnboardingView(
         this.opening = opening
         removeCallbacks(revealAction)
         clearPage()
-        gravity = Gravity.CENTER
-        val (headline, subline) = when {
-            opening && replay -> "Welcome back." to "Let's fine-tune your Home."
-            opening -> "Welcome to your new Home." to "Let's make it yours."
-            replay -> "All set." to "Your changes are saved."
-            else -> "Make yourself at home." to "Your new Home is ready."
+        stage.framed = false
+        val headline = when {
+            opening && replay -> "Welcome back."
+            opening -> "Welcome to your new Home."
+            replay -> "All set."
+            else -> "Make yourself at home."
         }
-        val view = SetupTitleView(context, headline, subline, choices.typeface, choices.motion)
-        addView(view, LayoutParams(LayoutParams.MATCH_PARENT, dp(280)))
-        val action = button(if (opening) "Next" else "Enter Telum", "title") { if (opening) leaveTitle() else enter() }
+        val view = SetupTitleView(context, headline, choices.typeface, choices.motion)
+        cover.addView(view, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(240)))
+        val action = button(if (opening) "Next" else "Enter Telum") { if (opening) leaveTitle() else enter() }
         action.alpha = 0f
         action.translationY = dp(14).toFloat()
         action.isFocusable = false
-        addView(action, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { topMargin = dp(12) })
+        cover.addView(action, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { topMargin = dp(12) })
         titleAction = action
         view.play()
         postDelayed(revealAction, TITLE_ACTION_MS)
@@ -189,6 +213,7 @@ class OnboardingView(
         animate().alpha(1f).setDuration(if (choices.motion) 900L else 300L).start()
     }
 
+    /** To the page [step] names: the first one, or the one that led to the closing title. */
     private fun leaveTitle() = fadeTo(out = 700L, back = 450L) {
         titling = false
         titleAction = null
@@ -206,30 +231,41 @@ class OnboardingView(
 
     // ------------------------------------------------------------------ navigation
 
-    private fun go(page: Int) {
-        if (page == 3) connectionsFrom = step
-        fadeTo {
-            step = page
-            prefs.setupStep = page
+    private fun go(next: Int) {
+        if (next == CONNECT) connectionsFrom = step
+        fadeTo(forward = next > step) {
+            step = next
+            prefs.setupStep = next
             render()
         }
     }
 
+    /** Final touches has nothing to connect with every feature off. Setup then ends, and resumes, on this page. */
+    private fun goOn() = if (choices.music || choices.watching || choices.weather) go(CONNECT) else finish()
+
     private fun finish() {
         val draft = selection ?: return
-        if (draft.selected.isEmpty()) { go(0); return }
+        if (draft.selected.isEmpty()) { go(APPS); return }
         fadeTo(out = 600L, back = 400L) { title(opening = false) }
     }
 
-    private fun exit() = fadeTo(out = 400L) { host.exit() }
+    private fun exit() {
+        if (transitioning) return
+        transitioning = true
+        animate().cancel()
+        animate().alpha(0f).setDuration(if (choices.motion) 400L else 70L).withEndAction { host.exit() }.start()
+    }
 
     override fun onDetachedFromWindow() {
         removeCallbacks(revealAction)
         animate().cancel()
+        page.animate().cancel()
+        cover.animate().cancel()
         super.onDetachedFromWindow()
     }
 
     fun appsChanged(available: List<AppEntry>) {
+        if (moving != null) drop(keep = true)
         entries = available
         inventoryLoaded = true
         inventoryChanged = true
@@ -237,23 +273,24 @@ class OnboardingView(
         val visible = keys.filter { it !in prefs.hidden }.toSet()
         selection = (selection ?: SetupApps(keys, visible)).reconcile(keys, visible)
         prefs.saveSetupApps(selection!!)
-        if (step == 3) refreshConnections()
-        else if (!titling && !transitioning && step == 0) render()
+        if (step == CONNECT) refreshConnections()
+        else if (!titling && !transitioning) if (step == APPS) render() else refresh()
     }
 
     fun artChanged(available: List<AppEntry>) {
         entries = available
-        if (!inventoryChanged) picker?.updateEntries(available)
+        stage.artChanged()
     }
 
     fun back(): Boolean {
         if (transitioning) return true
         if (titling) {
-            if (opening && replay) exit()
+            // With no button to focus yet, Back arrives from the activity, past dispatchKeyEvent.
+            if (opening) { if (replay) exit() } else if (titleAction?.isFocusable == true) leaveTitle()
             return true
         }
-        if (step == 0 && picker?.handleBack() == true) return true
-        if (step > 0) go(if (step == 3) connectionsFrom else step - 1)
+        if (moving != null) drop(keep = false)
+        else if (step > APPS) go(if (step == CONNECT) connectionsFrom else step - 1)
         else if (replay) exit()
         return true
     }
@@ -261,19 +298,47 @@ class OnboardingView(
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (transitioning) return true
         if (titling && titleAction?.isFocusable != true) return true
+        val down = event.action == KeyEvent.ACTION_DOWN
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (event.action == KeyEvent.ACTION_UP) back()
+            if (!down) back()
             return true
         }
-        val index = options.indexOfFirst { it.isFocused }
-        if (index >= 0 && event.keyCode in ARROWS) {
-            if (event.action == KeyEvent.ACTION_DOWN) when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP -> options.getOrNull(index - 1)?.requestFocus()
-                KeyEvent.KEYCODE_DPAD_DOWN -> (options.getOrNull(index + 1) ?: controls["next"])?.requestFocus()
+        val list = list
+        if (moving != null) {
+            if (event.keyCode in ARROWS) {
+                if (down && event.keyCode == KeyEvent.KEYCODE_DPAD_UP) shift(-1)
+                if (down && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) shift(1)
+                return true
             }
+            if (event.keyCode in OK) {
+                if (down && event.repeatCount == 0) canPlace = true
+                if (down || canPlace) {
+                    if (!down) drop(keep = true)
+                    return true
+                }
+            }
+        }
+        if (list != null && event.keyCode in ARROWS) {
+            if (down) arrow(list, event.keyCode)
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * The list and its buttons are one loop: Up from the first row reaches the button below the last.
+     * The apps have nothing for Right to change, so there it skips to the button, and Left comes back.
+     */
+    private fun arrow(list: SetupList, key: Int) {
+        val button = buttons.indexOfFirst { it.isFocused }
+        val first = buttons.firstOrNull { it.isEnabled }
+        when (key) {
+            KeyEvent.KEYCODE_DPAD_UP -> if (button >= 0) list.focusEdge(last = true) else if (!list.advance(-1)) first?.requestFocus()
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (button < 0 && !list.advance(1)) first?.requestFocus()
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (button < 0) list.change(-1)
+                else if (buttons.getOrNull(button - 1)?.takeIf { it.isEnabled }?.requestFocus() != true && step == APPS) list.focusRow(list.current)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (button >= 0) buttons.getOrNull(button + 1)?.requestFocus() else if (step == APPS) first?.requestFocus() else list.change(1)
+        }
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean =
@@ -283,284 +348,296 @@ class OnboardingView(
      * After a permission screen, the city dialog or a background read. With TV listings access
      * already granted (a rerun), the read for Live Activities can take only tens of milliseconds,
      * so it can finish before this page is attached or while it is still fading in. Neither may
-     * drop the result: a page not yet attached renders anyway, and a fading one renders when the
-     * fade ends.
+     * drop the result: a page not yet attached refreshes anyway, and a fading one refreshes when
+     * the fade ends.
      */
     fun refreshConnections() {
-        if (step != 3 || titling) return
-        if (transitioning) connectionsChanged = true else render(focusedKey())
+        if (step != CONNECT || titling) return
+        if (transitioning) connectionsChanged = true else refresh()
     }
 
-    private fun focusedKey() = controls.entries.firstOrNull { it.value.hasFocus() }?.key
-
-    private fun update(next: SetupChoices, focus: String) {
+    private fun update(next: SetupChoices) {
+        val font = next.typeface != choices.typeface
         choices = next
         prefs.saveSetupDraft(choices)
-        render(focus)
+        if (font) render(list?.current) else refresh()
     }
 
     // ------------------------------------------------------------------ pages
 
     private fun clearPage() {
-        removeAllViews()
-        controls.clear()
-        options.clear()
-        scroller = null
-        picker = null
-        sideTitle = null
-        sideText = null
+        panel.removeAllViews()
+        cover.removeAllViews()
+        buttons.clear()
+        list = null
+        caption.animate().cancel()
+        caption.text = ""
+        noted = ""
     }
 
+    /** Builds the page of [step]. With [focus], it replaces the same page in place. */
     private fun render(focus: String? = null) {
+        val before = list
         inventoryChanged = false
-        connectionsChanged = false
-        val scrollY = if (focus != null) scroller?.scrollY ?: 0 else 0
         clearPage()
-        gravity = Gravity.TOP
-        val masthead = row()
-        masthead.addView(label("telum", 24f, ink, 800), LayoutParams(0, dp(42), 1f))
-        listOf("01  Your apps", "02  Your style", "03  Your features", "04  Final touches").forEachIndexed { index, text ->
-            masthead.addView(label(text, 11f, if (index == step) accent else muted, if (index == step) 800 else 500),
-                LayoutParams(dp(130), LayoutParams.WRAP_CONTENT))
-        }
-        addView(masthead)
-        space(this, 10)
-        addView(label(listOf("Bring over your favourites.", "How do you like your home screen?",
-            "Choose what works for you.", "Final touches.")[step], 28f, ink, 700))
-        space(this, 7)
-        addView(label(listOf(
-            "Choose the apps you want on Home, then put them in order.",
-            "Pick a starting point. Customize lets you fine-tune it.",
-            "Keep the features you want. Turn off the rest.",
-            "Connect what you chose, or skip it for now.",
-        )[step], 14f, muted))
-        space(this, 20)
-        val body = row()
-        body.gravity = Gravity.TOP
-        addView(body, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        when (step) {
-            0 -> appSelection(body)
-            1 -> presets(body)
-            2 -> customize(body)
-            3 -> connections(body)
-        }
-        if (step == 1) {
-            space(this, 8)
-            addView(label("Artist photos send artist names to TheAudioDB. Weather sends your city to Open-Meteo.", 11f, muted))
-        }
-        // The app page carries its own footer.
-        if (step > 0) footer()
-        val target = focus?.let { controls[it] } ?: when (step) {
-            0 -> null
-            1 -> controls[if (choices == SetupChoices.LIGHT) "light" else "recommended"]
-            else -> options.firstOrNull() ?: controls["next"]
-        }
-        if (step == 0) picker?.focusFirstApp() ?: controls["retry"]?.requestFocus() else target?.requestFocus()
-        // Restore the list's place, then keep the focused row on screen: a new font can change
-        // every row's height.
-        scroller?.post {
-            scroller?.scrollTo(0, scrollY)
-            val row = options.firstOrNull { it.isFocused } ?: return@post
-            row.requestRectangleOnScreen(Rect(0, 0, row.width, row.height), true)
-        }
-    }
-
-    private fun footer() {
-        space(this, 14)
-        val footer = row()
-        if (replay) footer.addView(button("Exit setup", "exit") { exit() }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(10) })
-        footer.addView(button("Back", "back") { back() }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
-        footer.addView(label(if (step == 2) "Press OK to change a setting." else "Change anytime in Control centre › Telum.",
-            11f, muted).apply { setPadding(dp(16), 0, dp(8), 0); gravity = Gravity.CENTER_VERTICAL },
-            LayoutParams(0, dp(44), 1f))
-        if (step == 1) footer.addView(button("Customize", "customize") { go(2) },
-            LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(12) })
-        footer.addView(button(when (step) {
-            1 -> if (choices.presetName == "Custom") "Continue with my choices" else "Continue with ${choices.presetName}"
-            3 -> if (replay) "Save and Enter" else "Start using Telum"
-            else -> "Continue"
-        }, "next") { if (step == 3) finish() else go(3) }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
-        addView(footer)
-        val next = controls.getValue("next")
-        val up = if (step == 1) controls.getValue(if (choices == SetupChoices.LIGHT) "light" else "recommended") else options.lastOrNull()
-        listOfNotNull(controls["exit"], controls["back"], controls["customize"], next).forEach { button ->
-            button.nextFocusUpId = up?.id ?: button.id
-            button.nextFocusDownId = button.id
-        }
-        if (step == 1) {
-            controls.getValue("recommended").nextFocusDownId = next.id
-            controls.getValue("light").nextFocusDownId = next.id
-        }
-    }
-
-    private fun appSelection(body: LinearLayout) {
-        if (!inventoryLoaded || entries.isEmpty()) {
-            val status = column()
-            status.addView(label(if (inventoryLoaded) "No apps found." else "Finding your apps…", 20f, muted))
-            space(status, 18)
-            status.addView(button("Try again", "retry") { host.retryApps() }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
-            body.addView(status)
+        stage.framed = true
+        val inset = dp(14)
+        panel.addView(dots(if (step < FEATURES) step + 1 else step), LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(6)).apply { marginStart = inset })
+        panel.addView(label(TextView(context), listOf("Choose your apps", "Choose a style", "Features", "Final touches")[step], 30f, Color.WHITE, 700),
+            LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = inset; topMargin = dp(16); bottomMargin = dp(18) })
+        if (step == APPS && entries.isEmpty()) {
+            panel.addView(label(TextView(context), if (inventoryLoaded) "No apps found." else "Loading apps…", 18f, muted, 500),
+                LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = inset; bottomMargin = dp(20) })
+            showButtons("Try again" to { host.retryApps() })
+            stage.show(SetupScene(choices))
+            buttons.first().requestFocus()
             return
         }
-        picker = SetupAppsView(context, selection!!, entries, choices.typeface, { draft ->
-            selection = draft
-            prefs.saveSetupApps(draft)
-        }, { go(1) }, if (replay) ({ exit() }) else null)
-        body.addView(picker, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-    }
-
-    private fun presets(body: LinearLayout) {
-        fun card(name: String, key: String, preset: SetupChoices, tagline: String, detail: String) {
-            val selected = choices == preset
-            val card = column().apply { setPadding(dp(20), dp(14), dp(20), dp(14)) }
-            card.addView(label(if (selected) "Selected" else "", 10f, accent, 800))
-            space(card, 5)
-            card.addView(label(name, 24f, ink, 700))
-            space(card, 6)
-            card.addView(label(tagline, 14f, muted))
-            space(card, 12)
-            card.addView(HomePreview(context, preset), LayoutParams(LayoutParams.MATCH_PARENT, dp(76)))
-            space(card, 10)
-            card.addView(label(detail, 13f, ink).apply { setLineSpacing(dp(3).toFloat(), 1f) })
-            interactive(card, key, selected) { update(preset, key) }
-            card.contentDescription = "$name. $tagline. $detail. ${if (selected) "Selected" else "Press OK to select"}"
-            body.addView(card, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
-                if (key == "recommended") marginEnd = dp(16)
-            })
+        val next = when (step) {
+            APPS -> "Continue" to { if (selection!!.selected.isNotEmpty()) go(STYLE) }
+            STYLE -> null
+            FEATURES -> "Continue" to { goOn() }
+            else -> (if (replay) "Save and Enter" else "Finish") to { finish() }
         }
-        card("Recommended", "recommended", SetupChoices.RECOMMENDED, "A richer home screen.",
-            "Colours from your apps and smooth animations.\nMusic controls, idle artwork and artist photos.\nLive Activities and weather for your city.")
-        card("Light", "light", SetupChoices.LIGHT, "Just your apps.",
-            "A plain background and reduced motion.\nNo music controls or artist photos.\nNo Live Activities or weather.")
-        val recommended = controls.getValue("recommended")
-        val light = controls.getValue("light")
-        recommended.nextFocusRightId = light.id
-        light.nextFocusLeftId = recommended.id
-    }
-
-    /** Explains the focused row, so the rows themselves stay one line each. */
-    private fun side(body: LinearLayout, title: String, text: String) {
-        val side = column().apply { setPadding(0, dp(4), dp(36), 0) }
-        sideTitle = label(title, 20f, accent, 700)
-        sideText = label(text, 14f, ink).apply { setLineSpacing(dp(5).toFloat(), 1f) }
-        side.addView(sideTitle)
-        space(side, 12)
-        side.addView(sideText)
-        body.addView(side, LayoutParams(dp(330), LayoutParams.MATCH_PARENT))
-    }
-
-    private fun explain(title: String, text: String) {
-        sideTitle?.text = title
-        sideText?.text = text
-    }
-
-    private fun list(body: LinearLayout): LinearLayout {
-        val items = column()
-        scroller = ScrollView(context).apply {
-            isFillViewport = false
-            isFocusable = false
-            clipToPadding = false
-            isVerticalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(28))
-            setPadding(dp(2), dp(2), dp(8), dp(2))
-            addView(items)
+        val leave = if (replay) "Exit setup" to { exit() } else null
+        val shown = SetupList(context, choices.typeface, choices.motion, if (next == null && leave == null) 0 else dp(62)) { showScene(it) }
+        list = shown
+        panel.addView(shown, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        showButtons(next, leave)
+        if (focus != null && before != null) shown.restore(before)
+        refresh()
+        if (shown.focusRow(focus)) return
+        when (step) {
+            APPS -> shown.focusRow(entriesInOrder().firstOrNull()?.key)
+            STYLE -> shown.focusRow(if (choices.presetName == "Custom") "keep" else if (choices == SetupChoices.LIGHT) "light" else "recommended")
+            else -> if (!shown.focusEdge(last = false)) buttons.first().requestFocus()
         }
-        body.addView(scroller, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-        return items
     }
 
-    private fun option(parent: LinearLayout, key: String, title: String, value: String, detail: String,
-                       enabled: Boolean = true, indent: Boolean = false, action: () -> Unit): (String) -> Unit {
-        val item = row().apply { setPadding(dp(if (indent) 36 else 16), 0, dp(16), 0) }
-        item.addView(label(title, if (indent) 15f else 16f, if (indent) muted else ink, if (indent) 600 else 700).apply {
-            maxLines = 1
-        }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        val valueView = label(value, 14f, accent, 700).apply { maxLines = 1; setPadding(dp(12), 0, 0, 0) }
-        item.addView(valueView)
-        interactive(item, key) { if (enabled) action() }
-        val paint = item.onFocusChangeListener
-        item.setOnFocusChangeListener { view, focused ->
-            paint.onFocusChange(view, focused)
-            if (focused) explain(title, detail)
+    /** Brings the page up to date in place: its rows, its buttons, and the small Home. */
+    private fun refresh() {
+        connectionsChanged = false
+        val list = list ?: return
+        list.show(when (step) {
+            APPS -> appRows()
+            STYLE -> styleRows()
+            FEATURES -> featureRows()
+            else -> connectionRows()
+        })
+        if (step == APPS) buttons.first().let { next ->
+            next.isEnabled = selection!!.selected.isNotEmpty()
+            next.isFocusable = next.isEnabled
+            next.alpha = if (next.isEnabled) 1f else .35f
         }
-        if (!enabled) item.alpha = .5f
-        val setValue: (String) -> Unit = { shown ->
-            valueView.text = shown
-            item.contentDescription = "$title. $shown. $detail${if (enabled) " Press OK to change." else ""}"
-        }
-        setValue(value)
-        options += item
-        parent.addView(item, LayoutParams(LayoutParams.MATCH_PARENT, dp(46)).apply { bottomMargin = dp(6) })
-        return setValue
+        showScene(if (list.hasRowFocus) list.current else null)
     }
 
-    private fun note(parent: LinearLayout, text: String) =
-        parent.addView(label(text, 13f, muted).apply { setPadding(dp(36), dp(4), dp(16), dp(12)) })
-
-    private fun customize(body: LinearLayout) {
-        side(body, "Your features", "Select a setting to see what it does.")
-        val items = list(body)
-        fun toggle(key: String, title: String, on: Boolean, detail: String, enabled: Boolean = true, next: () -> SetupChoices) =
-            option(items, key, title, if (on) "On" else "Off", detail, enabled) { update(next(), key) }
-        option(items, "wallpaper", "Background", backgroundName(choices.wallpaper),
-            "Follow the colours of the app you're on, or pick a fixed background.") {
-            update(choices.copy(wallpaper = BACKGROUNDS[(BACKGROUNDS.indexOf(choices.wallpaper) + 1) % BACKGROUNDS.size]), "wallpaper")
+    private fun showButtons(vararg shown: Pair<String, () -> Unit>?) {
+        val row = LinearLayout(context)
+        for ((title, action) in shown.filterNotNull()) {
+            val view = button(title, action)
+            buttons += view
+            row.addView(view, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(10) })
         }
-        option(items, "motion", "Motion", if (choices.motion) "Full" else "Reduced",
-            "Full animations, or shorter and simpler ones.") { update(choices.copy(motion = !choices.motion), "motion") }
-        toggle("watching", "Live Activities", choices.watching,
-            "What you're watching, from apps that share it. Needs TV listings access.") { choices.copy(watching = !choices.watching) }
-        toggle("music", "Music controls", choices.music,
-            "Play, pause and skip from Home. Needs notification access.") { choices.copy(music = !choices.music) }
-        val needsMusic = "Turn on Music controls first."
-        toggle("idle", "Music idle display", choices.musicIdle,
-            if (choices.music) "Shows dimmed album art after a minute without input while music plays." else needsMusic,
-            choices.music) { choices.copy(musicIdle = !choices.musicIdle) }
-        toggle("photos", "Artist photos", choices.artistPhotos,
-            if (choices.music) "Shows artist photos while music plays. Artist names are sent to TheAudioDB." else needsMusic,
-            choices.music) { choices.copy(artistPhotos = !choices.artistPhotos) }
-        toggle("weather", "Weather", choices.weather,
-            "Shows the forecast for a city you choose. The city is sent to Open-Meteo.") { choices.copy(weather = !choices.weather) }
-        option(items, "names", "App names", if (choices.names) "Always" else "When highlighted",
-            "When names appear under your apps.") { update(choices.copy(names = !choices.names), "names") }
-        option(items, "clock", "Clock", if (choices.clock24) "24-hour" else "12-hour",
-            "12-hour or 24-hour time.") { update(choices.copy(clock24 = !choices.clock24), "clock") }
-        option(items, "units", "Temperature", if (choices.fahrenheit) "Fahrenheit" else "Celsius",
-            "Celsius or Fahrenheit.") { update(choices.copy(fahrenheit = !choices.fahrenheit), "units") }
-        option(items, "font", "Font", Fonts.name(choices.typeface),
-            "The typeface used throughout Telum.") { update(choices.copy(typeface = if (choices.typeface == "manrope") "inter" else "manrope"), "font") }
+        if (buttons.isNotEmpty()) panel.addView(row, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)).apply { marginStart = dp(14); topMargin = dp(18) })
+        row.clipChildren = false
     }
 
-    private fun backgroundName(id: String) = if (id == "dynamic") "App colours" else id.replaceFirstChar { it.uppercase() }
+    /** The place in setup. Features belong to the style, so the two pages share a dot. */
+    private fun dots(place: Int) = LinearLayout(context).apply {
+        contentDescription = "Step $place of 3"
+        for (i in 1..3) {
+            val dot = GradientDrawable().apply { cornerRadius = dp(3).toFloat(); setColor(if (i == place) SetupList.MINT else 0x40FFFFFF) }
+            addView(View(context).apply { background = dot }, LinearLayout.LayoutParams(dp(if (i == place) 20 else 6), dp(6)).apply { marginEnd = dp(6) })
+        }
+    }
 
-    private fun connections(body: LinearLayout) {
-        val optional = "Everything here is optional. A feature you skip starts working once you connect it."
-        side(body, "All optional", optional)
-        val items = list(body)
+    /** One line under the small Home, about the highlighted row. */
+    private fun note(text: String) {
+        if (text == noted) return
+        noted = text
+        caption.animate().cancel()
+        caption.animate().alpha(0f).setDuration(if (caption.text.isEmpty()) 0L else 90L).withEndAction {
+            label(caption, text, 15f, 0xD9FFFFFF.toInt(), 600)
+            caption.animate().alpha(1f).setDuration(180L).start()
+        }.start()
+    }
+
+    /** What the small Home shows for the highlighted row, or for a button without one. */
+    private fun showScene(key: String?) {
+        note(when {
+            step == APPS && moving == null && canMove(key) -> "Hold OK to move"
+            choices.artistPhotos && (key == "photos" || key == "connectMusic") -> "Artist photos send names to TheAudioDB."
+            else -> ""
+        })
+        val apps = chosenApps()
+        val video = SetupStage.videoApp(apps)?.key ?: apps.firstOrNull()?.key
+        val home = SetupScene(choices, apps, video)
+        val track = home.copy(playing = true, focus = apps.take(HOME_COLUMNS).firstOrNull { AppSupport.isMusic(it.pkg) }?.key)
+        stage.show(when (step) {
+            APPS -> home.copy(focus = if (key == null || key == "all") apps.firstOrNull()?.key else key, place = placeOf(key), moving = moving != null, music = 0f, watching = 0f)
+            STYLE -> when (key) {
+                "recommended" -> SetupScene(SetupChoices.RECOMMENDED, apps, video, tourMs = 2600L)
+                "light" -> SetupScene(SetupChoices.LIGHT, apps, video)
+                else -> home
+            }
+            FEATURES -> when (key) {
+                "wallpaper" -> if (choices.wallpaper == "dynamic") home.copy(tourMs = 1500L) else home
+                "motion" -> home.copy(tourMs = 1100L)
+                "music" -> track.copy(controls = choices.music, playing = choices.music)
+                "weather", "units" -> home.copy(shot = SetupShot.FORECAST, watching = 0f)
+                "clock" -> home.copy(shot = SetupShot.BAR)
+                "idle" -> track.copy(idle = choices.musicIdle)
+                "photos" -> track
+                "names" -> home.copy(shot = SetupShot.TILES)
+                "font" -> home.copy(shot = SetupShot.TITLE)
+                else -> home
+            }
+            else -> connectionScene(if (key == "connectMusic") track.copy(controls = true) else home, key)
+        })
+    }
+
+    // ------------------------------------------------------------------ 1. apps
+
+    private fun entriesInOrder(): List<AppEntry> {
+        val byKey = entries.associateBy { it.key }
+        return selection?.order.orEmpty().mapNotNull { byKey[it] }
+    }
+
+    private fun chosenApps(): List<AppEntry> = selection?.selected.orEmpty().let { chosen -> entriesInOrder().filter { it.key in chosen } }
+
+    /** Moving shows on Home only for a chosen app with another to pass. */
+    private fun canMove(key: String?) = selection?.selected.orEmpty().let { key in it && it.size > 1 }
+
+    /** How many tiles come before the app: an app that isn't chosen has no tile of its own. */
+    private fun placeOf(key: String?) = selection?.let { draft -> draft.order.takeWhile { it != key }.count { it in draft.selected } } ?: 0
+
+    private fun appRows(): List<SetupRow> {
+        val draft = selection!!
+        val all = entriesInOrder()
+        val chosen = draft.selected.size
+        val whole = chosen == all.size
+        return listOf(SetupRow("all", "All apps", "All apps. " + resources.getQuantityString(R.plurals.setup_apps_selected, all.size, chosen, all.size) +
+            if (whole) ". Press OK to clear all." else ". Press OK to select all.", "$chosen of ${all.size}", ticked = whole) {
+            choose(if (whole) draft.clear() else draft.selectAll())
+        }) + all.mapIndexed { i, app ->
+            val on = app.key in draft.selected
+            val held = app.key == moving
+            val movable = canMove(app.key)
+            SetupRow(app.key, app.label, if (held) "${app.label}. Position ${i + 1} of ${all.size}. Moving. Press OK to place, or Back to cancel."
+                else "${app.label}. ${if (on) "Selected. Press OK to remove." else "Not selected. Press OK to add."}${if (movable) " Hold OK to move." else ""}",
+                if (held) "OK to place" else "", ticked = on, done = if (held) false else null,
+                hold = if (movable) { { pickUp(app.key) } } else null) { choose(selection!!.toggle(app.key)) }
+        }
+    }
+
+    private fun choose(next: SetupApps) {
+        selection = next
+        prefs.saveSetupApps(next)
+        refresh()
+    }
+
+    private fun pickUp(key: String) {
+        if (transitioning || moving != null) return
+        moving = key
+        beforeMove = selection
+        canPlace = false
+        list?.lifted = key
+        refresh()
+    }
+
+    private fun shift(delta: Int) {
+        selection = selection?.move(moving ?: return, delta)
+        refresh()
+    }
+
+    private fun drop(keep: Boolean) {
+        moving = null
+        list?.lifted = null
+        choose((if (keep) selection else beforeMove) ?: return)
+        beforeMove = null
+    }
+
+    // ------------------------------------------------------------------ 2. style and features
+
+    private fun styleRows(): List<SetupRow> {
+        fun card(key: String, name: String, preset: SetupChoices, colors: IntArray, detail: String) =
+            SetupRow(key, name, "$name. $detail ${if (choices == preset) "Selected. " else ""}Press OK to select.", swatch = colors,
+                chosen = choices == preset, large = true) { choices = preset; prefs.saveSetupDraft(preset); goOn() }
+        return listOfNotNull(
+            if (choices.presetName == "Custom") SetupRow("keep", "Keep my settings", "Keep my settings. Press OK to go on without a change.",
+                swatch = Palette.theme(choices.wallpaper).let { intArrayOf(it.a, it.b, it.c) }, chosen = true, large = true) { goOn() } else null,
+            card("recommended", "Recommended", SetupChoices.RECOMMENDED, AURORA, "Colours from your apps and smooth animations. " +
+                "Music controls, idle artwork and artist photos. Live Activities and weather for your city."),
+            card("light", "Light", SetupChoices.LIGHT, intArrayOf(0xFF6B7183.toInt(), 0xFF2A2E39.toInt()), "Just your apps. A plain background and reduced motion."),
+            SetupRow("customize", "Customise", "Customise. Press OK to choose each feature.", glyph = "sliders", large = true) { go(FEATURES) },
+        )
+    }
+
+    private fun featureRows(): List<SetupRow> {
+        fun value(key: String, glyph: String?, name: String, value: String, detail: String, next: (Int) -> SetupChoices) =
+            SetupRow(key, name, "$name. $value. $detail Press OK to change.", value, glyph, steps = true, child = glyph == null) { update(next(it)) }
+        fun switch(key: String, glyph: String?, name: String, on: Boolean, detail: String, set: (Boolean) -> SetupChoices) =
+            SetupRow(key, name, "$name. ${if (on) "On" else "Off"}. $detail Press OK to change.", glyph = glyph, on = on, steps = true, child = glyph == null) {
+                val next = if (it == 0) !on else it > 0
+                if (next != on) update(set(next))
+            }
+        val c = choices
+        return listOfNotNull(
+            value("wallpaper", "image", "Background", if (c.wallpaper == "dynamic") "App colours" else c.wallpaper.replaceFirstChar { it.uppercase() },
+                "Follow the colours of the app you're on, or pick a fixed background.") {
+                c.copy(wallpaper = BACKGROUNDS[Math.floorMod(BACKGROUNDS.indexOf(c.wallpaper) + if (it < 0) -1 else 1, BACKGROUNDS.size)])
+            },
+            value("motion", "motion", "Motion", if (c.motion) "Full" else "Reduced", "Full animations, or shorter and simpler ones.") { c.copy(motion = !c.motion) },
+            switch("watching", "play", "Live Activities", c.watching, "What you're watching, from apps that share it. Needs TV listings access.") { c.copy(watching = it) },
+            switch("music", "music", "Music controls", c.music, "Play, pause and skip from Home. Needs notification access.") { c.copy(music = it) },
+            if (c.music) switch("idle", null, "Music idle display", c.musicIdle, "Shows dimmed album art after a minute without input while music plays.") { c.copy(musicIdle = it) } else null,
+            if (c.music) switch("photos", null, "Artist photos", c.artistPhotos, "Shows artist photos while music plays. Artist names are sent to TheAudioDB.") { c.copy(artistPhotos = it) } else null,
+            switch("weather", "partly", "Weather", c.weather, "Shows the forecast for a city you choose. The city is sent to Open-Meteo.") { c.copy(weather = it) },
+            if (c.weather) value("units", null, "Temperature", if (c.fahrenheit) "Fahrenheit" else "Celsius", "Celsius or Fahrenheit.") { c.copy(fahrenheit = !c.fahrenheit) } else null,
+            value("names", "label", "App names", if (c.names) "Always" else "When highlighted", "When names appear under your apps.") { c.copy(names = !c.names) },
+            value("clock", "clock", "Clock", if (c.clock24) "24-hour" else "12-hour", "12-hour or 24-hour time.") { c.copy(clock24 = !c.clock24) },
+            value("font", "type", "Font", Fonts.name(c.typeface), "The typeface used throughout Telum.") { c.copy(typeface = if (c.typeface == "manrope") "inter" else "manrope") },
+        )
+    }
+
+    // ------------------------------------------------------------------ 3. final touches
+
+    private fun connectionRows(): List<SetupRow> {
+        val rows = mutableListOf<SetupRow>()
         if (choices.music) {
-            val steps = host.musicSteps().mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
-            option(items, "connectMusic", "Music controls", if (host.musicReady()) "Connected" else "Open Settings",
-                if (host.musicReady()) "Connected. Telum doesn't read or keep your notifications."
-                else "Turn on notification access in Settings:\n$steps\n\nTelum doesn't read or keep your notifications.") { host.connectMusic() }
+            val ready = host.musicReady()
+            val value = if (ready) "Connected" else "Open Settings"
+            rows += SetupRow("connectMusic", "Music controls", "Music controls. $value. ${if (ready) "" else "Turn on notification access in Settings. "}" +
+                "Telum doesn't read or keep your notifications. Press OK to change.", value, "music", done = ready) { host.connectMusic() }
         }
         if (choices.watching) {
             val ready = host.watchingReady()
-            option(items, "connectWatching", "Live Activities", if (ready) "Connected" else "Allow access",
-                "Allow TV listings access to see what you're watching on Home. What appears depends on each app.") { host.connectWatching() }
-            if (ready) activities(items)
+            val found = foundShelves()
+            val value = if (!ready) "Allow access" else if (found == null) "Checking…" else "Connected"
+            rows += SetupRow("connectWatching", "Live Activities", "Live Activities. $value. Allow TV listings access to see what you're watching on Home. " +
+                "What appears depends on each app. Press OK to change.", value, "play", done = ready) { host.connectWatching() }
+            if (found != null) {
+                for (app in topRow()) {
+                    found[app.pkg]?.takeIf { it.isNotEmpty() }?.let { rows += activityRow(app, it) }
+                    if (app.pkg == PLEX_APP) rows += plexRow()
+                }
+            }
         }
-        if (choices.weather) option(items, "city", "Weather city",
-            prefs.setupLocation.place.substringBefore(',').ifBlank { "Choose city" },
-            "Your search is sent to Open-Meteo. Telum doesn't use your device's location.") { host.chooseCity() }
-        if (!choices.music && !choices.watching && !choices.weather) {
-            explain("Nothing else to set up.", "Your apps and settings are ready.")
+        if (choices.weather) {
+            val value = city().ifBlank { "Choose city" }
+            rows += SetupRow("city", "Weather city", "Weather city. $value. Your search is sent to Open-Meteo. Telum doesn't use your device's location. Press OK to change.",
+                value, "partly", done = city().isNotBlank()) { host.chooseCity() }
         }
+        return rows
     }
 
-    /** What each chosen app shows in Live Activities, chosen here so Home isn't empty at first. */
-    private fun activities(items: LinearLayout) {
-        val found = shelves
-        if (found == null && !previewing) {
+    private fun city() = prefs.setupLocation.place.substringBefore(',')
+
+    /** The rows each app shares, or null while they are first read; then the page refreshes. */
+    private fun foundShelves(): Map<String, List<Shelf>>? {
+        if (!host.watchingReady()) return null
+        if (shelves == null && !previewing) {
             previewing = true
             host.previewActivities { result ->
                 previewing = false
@@ -569,36 +646,54 @@ class OnboardingView(
             }
         }
         // Setup resumed after a restart reads the rows and the app list at the same time.
-        if (found == null || !inventoryLoaded) {
-            note(items, "Checking your apps…")
-            return
+        return shelves.takeIf { inventoryLoaded }
+    }
+
+    /** Home shows Live Activities for the apps in its top row, so only these have a choice. */
+    private fun sharingApps(found: Map<String, List<Shelf>>) = topRow().filter { !found[it.pkg].isNullOrEmpty() }
+
+    private fun topRow() = chosenApps().take(HOME_COLUMNS).distinctBy { it.pkg }
+
+    /** The Plex app shares only recommendations. What you're watching comes from the account. */
+    private fun plexRow(): SetupRow {
+        val linked = host.plexLinked()
+        return SetupRow("plex", "Plex account", if (linked) "Plex account. Linked. Home shows what you're watching on Plex."
+            else "Plex account. Link. Press OK to link your Plex account and see what you're watching.",
+            if (linked) "Linked" else "Link", child = true, done = linked) { host.linkPlex() }
+    }
+
+    private fun rowChoice(pkg: String, shared: List<Shelf>) = prefs.setupRowChoice(pkg) ?: if (shared.any { it.progress }) "auto" else "off"
+
+    /** What one app shows in Live Activities, chosen here so Home isn't empty at first. */
+    private fun activityRow(app: AppEntry, shared: List<Shelf>): SetupRow {
+        val auto = shared.any { it.progress }
+        val options = (if (auto) listOf("auto") else emptyList()) + "off" + shared.map { it.name }.distinct()
+        val now = rowChoice(app.pkg, shared)
+        val value = when (now) { "auto" -> "Automatic"; "off" -> "Off"; else -> now }
+        return SetupRow("row:${app.pkg}", app.label, "${app.label}. $value. Choose what ${app.label} shows on Home." +
+            (if (auto) " Automatic shows what you're watching." else "") + " Press OK to change.", value, child = true, steps = true) { delta ->
+            val next = options[Math.floorMod(options.indexOf(now).coerceAtLeast(0) + if (delta < 0) -1 else 1, options.size)]
+            prefs.setSetupRowChoice(app.pkg, if (next == "auto" || (next == "off" && !auto)) null else next)
+            refresh()
         }
-        val chosen = selection?.let { s -> s.order.filter { it in s.selected } }.orEmpty()
-        val apps = chosen.mapNotNull { key -> entries.firstOrNull { it.key == key } }
-            .distinctBy { it.pkg }.filter { !found[it.pkg].isNullOrEmpty() }
-        if (apps.isEmpty()) {
-            note(items, "None of your apps share activities yet.")
-            return
-        }
-        for (app in apps) {
-            val rows = found.getValue(app.pkg)
-            val auto = rows.any { it.progress }
-            val choicesForApp = (if (auto) listOf("auto") else emptyList()) + "off" + rows.map { it.name }.distinct()
-            fun current() = prefs.setupRowChoice(app.pkg) ?: if (auto) "auto" else "off"
-            fun labelFor(choice: String) = when (choice) { "auto" -> "Automatic"; "off" -> "Off"; else -> choice }
-            var updateValue: ((String) -> Unit)? = null
-            updateValue = option(items, "row:${app.pkg}", app.label, labelFor(current()),
-                "Choose what ${app.label} shows on Home." + if (auto) " Automatic shows what you're watching." else "",
-                indent = true) {
-                val next = choicesForApp[(choicesForApp.indexOf(current()).coerceAtLeast(0) + 1) % choicesForApp.size]
-                prefs.setSetupRowChoice(app.pkg, if (next == "auto" || (next == "off" && !auto)) null else next)
-                updateValue?.invoke(labelFor(current()))
+    }
+
+    private fun connectionScene(home: SetupScene, key: String?): SetupScene {
+        fun level(on: Boolean, ready: Boolean) = if (!on) 0f else if (ready) 1f else SetupScene.WAITING
+        val found = if (choices.watching) foundShelves() else null
+        val scene = home.copy(music = level(choices.music, host.musicReady()), watching = level(choices.watching, found != null),
+            weather = level(choices.weather, city().isNotBlank()))
+        return when (key) {
+            "connectMusic" -> scene
+            "city" -> scene.copy(shot = SetupShot.FORECAST, watching = 0f)
+            else -> {
+                val sharing = sharingApps(found ?: return scene)
+                // What is really there to continue, once it is known; the sample without any.
+                val app = sharing.firstOrNull { key == "row:${it.pkg}" || key == "plex" && it.pkg == PLEX_APP } ?: sharing.firstOrNull { shelfOf(it, found) != null } ?: return scene
+                val shelf = shelfOf(app, found)
+                scene.copy(focus = app.key, shelf = shelf, watching = if (shelf == null) 0f else 1f)
             }
         }
-        if (entries.any { it.pkg == PLEX_APP && it.key in chosen }) option(items, "plex", "Plex account",
-            if (host.plexLinked()) "Linked" else "Link",
-            if (host.plexLinked()) "Home shows what you're watching on Plex."
-                else "Link your Plex account to see what you're watching.", indent = true) { host.linkPlex() }
     }
 
     /** Reads each app's rows again, once a Plex account is linked. */
@@ -607,39 +702,14 @@ class OnboardingView(
         refreshConnections()
     }
 
-    /** Local schematic only. It never fetches artwork, weather or media during setup. */
-    private class HomePreview(context: Context, private val choices: SetupChoices) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val colors = intArrayOf(0xff668d98.toInt(), 0xff8a789d.toInt(), 0xff638f82.toInt(), 0xffa18570.toInt(), 0xff708cae.toInt())
-        private val mood = Palette.theme(choices.wallpaper)
-        private val backgroundColors = if (choices.wallpaper == "dynamic") intArrayOf(0xff285762.toInt(), 0xff3e305b.toInt())
-            else intArrayOf(mood.a, mood.base)
-        private var gradient: LinearGradient? = null
-        init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            gradient = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), backgroundColors, null, Shader.TileMode.CLAMP)
+    /** The row of [app] that Home would show, as Content.shelfFor picks it. */
+    private fun shelfOf(app: AppEntry, found: Map<String, List<Shelf>>): Shelf? {
+        val shared = found[app.pkg].orEmpty()
+        val shelf = when (val now = rowChoice(app.pkg, shared)) {
+            "auto" -> shared.firstOrNull { it.progress }
+            "off" -> null
+            else -> shared.firstOrNull { it.name == now }
         }
-        override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            paint.shader = gradient
-            canvas.drawRoundRect(0f, 0f, w, h, 12f, 12f, paint)
-            paint.shader = null
-            paint.color = 0xffdbe6ed.toInt()
-            paint.textSize = h * .085f
-            canvas.drawText("telum", w * .06f, h * .19f, paint)
-            canvas.drawText(if (choices.clock24) "20:30" else "8:30", w * .81f, h * .19f, paint)
-            if (choices.music) {
-                paint.color = 0xff9fdccc.toInt()
-                canvas.drawRoundRect(w * .06f, h * .3f, w * .17f, h * .58f, 6f, 6f, paint)
-                paint.color = 0xffdbe6ed.toInt()
-                canvas.drawText("Your music", w * .2f, h * .44f, paint)
-            }
-            for (i in 0..4) {
-                paint.color = colors[i]
-                val left = w * (.06f + i * .18f)
-                canvas.drawRoundRect(left, h * .69f, left + w * .16f, h * .89f, 5f, 5f, paint)
-            }
-        }
+        return shelf?.takeIf { it.items.isNotEmpty() }
     }
 }

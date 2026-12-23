@@ -81,7 +81,7 @@ This feature is off until you link your Plex account. To link it:
 3. On your phone or computer, open [plex.tv/link](https://plex.tv/link).
 4. Enter the code.
 
-Setup also has **Plex account** in **Final touches**, after you allow TV listings access.
+Setup also has **Plex account** in **Final touches**. It shows when Plex is in the top row and you allow TV listings access.
 
 Telum then reads **Continue Watching** from each Plex Media Server of the account. It reads each time you return to Home. It does not read while another app is in front. The link sets Plex to **Automatic**, which shows this row. It also shows when only the next episodes are left. If a server does not answer, Telum keeps the last row until Telum restarts.
 

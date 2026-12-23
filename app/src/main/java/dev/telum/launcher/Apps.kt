@@ -130,14 +130,15 @@ class Apps(private val context: Context, private val prefs: Prefs) {
     @Volatile var loading = false
         private set
 
-    fun load(onList: () -> Unit, onArt: (AppEntry) -> Unit) {
+    /** With [hiddenToo], hidden apps get their artwork as well: setup shows one as soon as it is chosen. */
+    fun load(hiddenToo: Boolean, onList: () -> Unit, onArt: (AppEntry) -> Unit) {
         val gen = ++generation
         loading = true
         worker.execute {
             // Any failure in here is logged and survived: an exception escaping an executor
             // task would kill the home screen's process.
             try {
-                loadNow(gen, onList, onArt)
+                loadNow(gen, hiddenToo, onList, onArt)
             } catch (t: Throwable) {
                 Log.w("Telum", "app load failed", t)
             } finally {
@@ -146,13 +147,14 @@ class Apps(private val context: Context, private val prefs: Prefs) {
         }
     }
 
-    private fun loadNow(gen: Int, onList: () -> Unit, onArt: (AppEntry) -> Unit) {
+    private fun loadNow(gen: Int, hiddenToo: Boolean, onList: () -> Unit, onArt: (AppEntry) -> Unit) {
         val t0 = SystemClock.elapsedRealtime()
         val entries = query()
         val ordered = applyOrder(entries)
         val visible = visibleInOrder(ordered, prefs.hidden) { it.key }
-        // Reuse artwork already decoded for unchanged visible apps.
-        for (e in visible) {
+        val wanted = if (hiddenToo) visible + (ordered - visible.toSet()) else visible
+        // Reuse artwork already decoded for unchanged apps.
+        for (e in wanted) {
             artCache[e.key]?.let { (art, glow, mood) ->
                 e.mood = mood
                 e.glow = glow
@@ -160,11 +162,11 @@ class Apps(private val context: Context, private val prefs: Prefs) {
             }
         }
         // Artwork saved on disk (the usual case after Android reclaimed Telum's memory) is read
-        // before the list is shown, reusing one byte buffer and skipping hidden apps until unhidden.
+        // before the list is shown, reusing one byte buffer and skipping hidden apps unless they are wanted.
         var fromDisk = 0
-        if (visible.any { it.art == null }) {
+        if (wanted.any { it.art == null }) {
             val readBuf = ByteArray(diskCache.readBufferSize)
-            for (e in visible) {
+            for (e in wanted) {
                 if (gen != generation) return
                 if (e.art != null) continue
                 try {
@@ -183,7 +185,7 @@ class Apps(private val context: Context, private val prefs: Prefs) {
             all = ordered
             onList()
         }
-        for (e in visible) {
+        for (e in wanted) {
             if (gen != generation) return
             if (e.art != null) continue
             try {
@@ -203,7 +205,7 @@ class Apps(private val context: Context, private val prefs: Prefs) {
             main.post { if (gen == generation) onArt(e) }
         }
         if (gen == generation) {
-            artCache.keys.retainAll(visible.mapTo(HashSet(visible.size)) { it.key })
+            artCache.keys.retainAll(wanted.mapTo(HashSet(wanted.size)) { it.key })
             diskCache.prune(ordered)
         }
         Log.i("Telum", "apps: list and cached artwork ${t1 - t0} ms, new artwork ${SystemClock.elapsedRealtime() - t1} ms " +

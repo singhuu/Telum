@@ -212,15 +212,6 @@ class MainActivity : Activity(), HomeView.Host {
                 override fun linkPlex() { if (!plexLinked()) this@MainActivity.linkPlex() }
                 override fun chooseCity() = editPlace()
                 override fun retryApps() = reload()
-                override fun musicSteps() = when (musicAccessIntent().action) {
-                    Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS -> listOf(
-                        "Turn on Telum music controls.", "Press Back to return here.")
-                    Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS -> listOf(
-                        "Select Telum music controls.", "Turn it on, then select Allow.", "Press Back to return here.")
-                    // The SHIELD: TV Settings has no direct link to notification access.
-                    else -> listOf("Select Special app access.", "Select Notification access.",
-                        "Turn on Telum music controls, then select Allow.", "Press Back to return here.")
-                }
                 override fun previewActivities(result: (Map<String, List<Shelf>>) -> Unit) = content.preview(result)
                 override fun finish(choices: SetupChoices, selection: SetupApps) = finishOnboarding(choices, selection)
                 override fun exit() {
@@ -305,7 +296,7 @@ class MainActivity : Activity(), HomeView.Host {
                 homeAskedAt = 0L
                 AlertDialog.Builder(this, R.style.Theme_Telum_Dialog)
                     .setTitle("${defaultHome.currentName() ?: "Your TV's Home"} still opens first")
-                    .setMessage("Your TV puts its built-in Home ahead of other apps. To change that, see “Select Telum as Home” in Telum's install guide.")
+                    .setMessage("Your TV overrides this. See “Select Telum as Home” in the install guide.")
                     .setPositiveButton("OK", null).show()
             }
             DefaultHome.State.OTHER -> homeAskedAt = 0L // The user said no.
@@ -325,7 +316,7 @@ class MainActivity : Activity(), HomeView.Host {
     private fun homeNotOffered() {
         AlertDialog.Builder(this, R.style.Theme_Telum_Dialog)
             .setTitle("Your TV can't switch Home from here")
-            .setMessage("See “Select Telum as Home” in Telum's install guide.")
+            .setMessage("See “Select Telum as Home” in the install guide.")
             .setPositiveButton("OK", null).show()
     }
 
@@ -488,6 +479,7 @@ class MainActivity : Activity(), HomeView.Host {
         }
         pendingReload = false
         apps.load(
+            hiddenToo = onboarding != null,
             onList = {
                 val setup = onboarding
                 if (setup != null) setup.appsChanged(apps.all) else home.setApps(apps.visible())
@@ -524,7 +516,7 @@ class MainActivity : Activity(), HomeView.Host {
             "credits" -> {
                 val dialog = AlertDialog.Builder(this, R.style.Theme_Telum_Dialog)
                     .setTitle("Credits and privacy")
-                    .setMessage("Telum source: GPL-3.0-only.\n\nInter and Manrope fonts: SIL Open Font License 1.1.\n\nSetup's tick icons: Material Symbols by Google, Apache License 2.0.\n\nWeather by Open-Meteo, CC BY 4.0. Enabling weather sends your chosen city and coordinates to Open-Meteo.\nhttps://open-meteo.com/\nhttps://creativecommons.org/licenses/by/4.0/\n\nOptional artist photos by TheAudioDB. Enabling them sends artist names to TheAudioDB and downloads images from its image hosts.\nhttps://www.theaudiodb.com/\n\nOptional Plex link. Linking an account sends requests to plex.tv and your Plex servers to read what you're watching. Telum is not affiliated with Plex.\n\nApp artwork comes from installed apps and the addresses they publish. Image hosts receive your IP address and image request. Notification access is used for media sessions; Telum does not store notification contents. No analytics or Telum account.")
+                    .setMessage("Telum source: GPL-3.0-only.\n\nInter and Manrope fonts: SIL Open Font License 1.1.\n\nSetup's tick icons: Material Symbols by Google, Apache License 2.0. Its portrait of Claude Debussy: Nadar, about 1908, public domain.\n\nWeather by Open-Meteo, CC BY 4.0. Enabling weather sends your chosen city and coordinates to Open-Meteo.\nhttps://open-meteo.com/\nhttps://creativecommons.org/licenses/by/4.0/\n\nOptional artist photos by TheAudioDB. Enabling them sends artist names to TheAudioDB and downloads images from its image hosts.\nhttps://www.theaudiodb.com/\n\nOptional Plex link. Linking an account sends requests to plex.tv and your Plex servers to read what you're watching. Telum is not affiliated with Plex.\n\nApp artwork comes from installed apps and the addresses they publish. Image hosts receive your IP address and image request. Notification access is used for media sessions; Telum does not store notification contents. No analytics or Telum account.")
                     .setPositiveButton("Close", null).show()
                 dialog.findViewById<android.widget.TextView>(android.R.id.message)?.let {
                     android.text.util.Linkify.addLinks(it, android.text.util.Linkify.WEB_URLS)
@@ -591,10 +583,10 @@ class MainActivity : Activity(), HomeView.Host {
             setSingleLine()
         }
         val dialog = AlertDialog.Builder(this, R.style.Theme_Telum_Dialog)
-            .setTitle("Choose your weather city")
+            .setTitle("Weather city")
             .setMessage("Your search is sent to Open-Meteo.")
             .setView(input)
-            .setPositiveButton("Find city", null)
+            .setPositiveButton("Search", null)
             .setNegativeButton("Cancel", null)
             .create()
         fun hideKeyboard() = getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
@@ -617,12 +609,12 @@ class MainActivity : Activity(), HomeView.Host {
                 if (q.isBlank()) { input.error = "Enter a city"; return@setOnClickListener }
                 hideKeyboard()
                 find.isEnabled = false
-                dialog.setMessage("Finding your city…")
+                dialog.setMessage("Searching…")
                 weather.geocode(q) { r ->
                     if (!dialog.isShowing || onboarding !== setup || isDestroyed) return@geocode
                     find.isEnabled = true
                     if (r == null) {
-                        dialog.setMessage("We couldn't find that city. Check the spelling or your connection, then try again.")
+                        dialog.setMessage("City not found. Check the spelling or your connection.")
                         find.requestFocus()
                     } else {
                         if (setup != null) {
@@ -757,12 +749,22 @@ class MainActivity : Activity(), HomeView.Host {
     }
 
     private fun requestMusicAccess() {
-        val direct = musicAccessIntent()
-        start(direct)
-        // Setup shows these steps on screen; Home has only this toast.
-        if (onboarding == null && (direct.action == Settings.ACTION_APPLICATION_SETTINGS || direct.action == Settings.ACTION_SETTINGS)) {
-            android.widget.Toast.makeText(this, "Open Special app access › Notification access, then turn on Telum music controls", android.widget.Toast.LENGTH_LONG).show()
+        val settings = musicAccessIntent()
+        val direct = settings.action != Settings.ACTION_APPLICATION_SETTINGS && settings.action != Settings.ACTION_SETTINGS
+        if (!direct && onboarding != null) {
+            val dialog = AlertDialog.Builder(this, R.style.Theme_Telum_Dialog)
+                .setTitle("Music controls")
+                .setMessage("Special app access › Notification access › Telum music controls")
+                .setPositiveButton("Open Settings") { _, _ -> start(settings) }
+                .setNegativeButton("Cancel", null)
+                .create()
+            dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus() }
+            dialog.show()
+            return
         }
+        start(settings)
+        if (!direct) android.widget.Toast.makeText(this,
+            "Open Special app access › Notification access, then turn on Telum music controls", android.widget.Toast.LENGTH_LONG).show()
     }
 
     /**

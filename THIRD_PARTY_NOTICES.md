@@ -8,6 +8,10 @@ Inter: Copyright 2020 The Inter Project Authors. Manrope: Copyright 2018 The Man
 
 The tick icons in setup are Google [Material Symbols](https://fonts.google.com/icons), Outlined `check_circle` and `circle`. They use the [Apache License 2.0](licenses/Apache-2.0.txt). They are the vector drawables `app/src/main/res/drawable/symbol_*.xml`. Each file gives its source.
 
+## Setup pictures
+
+The portrait in setup, `app/src/main/res/drawable-nodpi/setup_artist.webp`, is a crop of [a photo of Claude Debussy by Nadar](https://commons.wikimedia.org/wiki/File:Claude_Debussy_ca_1908,_foto_av_F%C3%A9lix_Nadar.jpg), about 1908. It is in the public domain. Telum draws the other sample pictures in setup.
+
 ## Gradle wrapper
 
 The Gradle wrapper scripts and the wrapper JAR use the Apache License 2.0. See `gradle/LICENSE` and the [Gradle source](https://github.com/gradle/gradle). The wrapper downloads the Gradle distribution, which contains its own notices.

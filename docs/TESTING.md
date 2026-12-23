@@ -23,14 +23,40 @@ The behavior checks run on the Java virtual machine. They examine the idle timer
 - On a new installation, the intro plays. OK, Back, or an arrow skips it. The volume buttons do not skip it. With **Motion** set to **Reduced**, the intro is shorter.
 - A device without OpenGL ES 3.0 starts setup without the intro.
 - The welcome screen shows **Next** after four seconds. Before that, buttons do nothing.
-- **Your apps** lists the installed apps. Select apps, arrange them, and cancel a move with Back. Restart Telum. The selection stays. With no app selected, **Continue** does not operate.
-- **Your style** shows **Recommended** on the left and **Light** on the right. **Recommended** is selected. No location is set. Each button label is on one line.
+- Each screen from **Choose your apps** to **Final touches** has a list on the left and a small Home on the right.
+- **Choose your apps** lists the installed apps. Remove and add an app. Its tile goes away from the small Home and comes back. Restart Telum. The selection and the order stay.
+- With all the apps selected, push OK on **All apps**. No app is selected, the small Home shows no tiles, and **Continue** does not operate. Push OK again. All the apps are selected.
+- Hold OK on a selected app. Its row turns light green and shows **OK to place**. When you release OK, the app is not placed.
+- Push Up or Down. The row and its tile move together. Push OK. The app stays in its new position.
+- Hold OK on an app again and move it. Push Back. The app goes back to its previous position, and **Choose your apps** stays on the screen.
+- Remove an app from the selection. **Hold OK to move** goes away. Hold OK on that app. It does not move. OK only selects it again.
+- Push Right on an app. **Continue** has the highlight. Push Left. The app has the highlight again.
+- **Choose a style** shows **Recommended**, **Light**, and **Customise**, from top to bottom. **Recommended** has the highlight and the tick. No location is set. Each label is on one line.
+- Move the highlight between **Recommended** and **Light**. The small Home shows the highlighted style.
 - **Light** turns off the optional integrations. **Recommended** turns them on only when setup is complete.
-- Examine each row of **Customize**. Change the font on the last row.
+- Push OK on **Recommended**. **Final touches** shows immediately. Push Back. Push OK on **Light**. The closing screen shows immediately.
+- Select **Customise**. Examine each row of **Features**. OK, Left, and Right change it. The small Home shows each change immediately:
+  - **Background**: the background changes. With **App colours**, the highlight moves along the top row one time, and the background follows it.
+  - **Motion**: the highlight moves along the top row one time.
+  - **Live Activities**: a sample programme shows for a video app in the top row.
+  - **Music controls**: a sample track shows with its buttons.
+  - **Music idle display**: the dim display shows.
+  - **Artist photos**: the artist photo replaces the album art.
+  - **Weather** and **Temperature**: a closer view of the forecast shows.
+  - **App names**: a closer view of the tiles shows.
+  - **Clock**: a closer view of the top bar shows.
+  - **Font**: a closer view of the title shows.
+- Set each switch to off. Its part goes away from the small Home. Set it to on again.
+- Change the font on the last row. Push Back. **Keep my settings** has the highlight. Select it. The font does not change.
+- Set **Music controls** to off. **Music idle display** and **Artist photos** do not show. Set **Weather** to off. **Temperature** does not show. Set **Live Activities** to off. **Continue** opens the closing screen.
 - Examine Back, an interrupted setup, refused permissions, and the return from notification settings. A refused permission or no weather city does not stop the setup.
-- In **Final touches**, allow TV listings access. Each selected app that shares rows offers its own row choice.
+- With **Artist photos** on, **Artist photos send names to TheAudioDB.** shows below the small Home. It shows only for **Artist photos** in **Features** and for **Music controls** in **Final touches**.
+- In **Final touches**, a feature that is not connected shows **Open Settings**, **Allow access**, or **Choose city**. The small Home shows that feature faintly. Connect it. The small Home then shows it clearly.
+- In **Final touches**, select **Music controls**. On SHIELD TV, a dialog shows the path. **Open Settings** in the dialog opens the Android settings. A device with a direct screen opens that screen immediately.
+- In **Final touches**, allow TV listings access. **Live Activities** shows **Checking…**, then **Connected**. Each app in the top row of Home that shares rows offers its own row choice. Apps below the top row offer none.
+- Select a city. **Weather city** shows its name.
 - In the city dialog, the Enter key closes the keyboard. With an empty field, it moves to **Cancel**.
-- The closing screen shows **Enter Telum** after four seconds. Home then shows.
+- The closing screen shows **Enter Telum** after four seconds. Before that, Back does nothing. After that, Back shows the previous screen. **Enter Telum** opens Home.
 
 ## Home question
 
@@ -53,7 +79,7 @@ The behavior checks run on the Java virtual machine. They examine the idle timer
 ## Setup again
 
 - Select **Run setup again** in **Control centre**. Change the apps, the order, the features, the rows, and the city.
-- Select **Exit setup**. The live settings do not change.
+- Select **Exit setup**. The live settings do not change. Each screen between the welcome screen and the closing screen shows this button. It is on the right of the main button. On **Choose a style**, it is the only button. No screen shows a Back button.
 - Do it again and select **Save and Enter**. All the changes apply together.
 - Android permission changes stay. Setup does not undo them.
 
@@ -74,7 +100,7 @@ The behavior checks run on the Java virtual machine. They examine the idle timer
 - Turn off rows during a query or a download. The results do not come back.
 - Link a Plex account that has a personal server. The titles to continue show, with posters and progress. Select one. The Plex app opens that title at the saved position.
 - Play a different Plex title and return to Home. The row changes.
-- Run setup again without a linked account. In **Final touches**, select **Plex account** and enter the code. **Plex account** shows **Linked**, and **Plex** shows **Automatic**.
+- Run setup again without a linked account. Put Plex in the top row. In **Final touches**, select **Plex account** and enter the code. **Plex account** shows **Linked**, and **Plex** shows **Automatic**.
 - Stop the Plex server and return to Home. The rows of the other apps show without delay. **Plex account** shows **Server offline**.
 - Select **Unlink**. The Plex row goes away. A message tells you if Plex also signed Telum out.
 
