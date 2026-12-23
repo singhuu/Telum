@@ -27,13 +27,14 @@ The behavior checks run on the Java virtual machine. They examine the idle timer
 - After you select **Reorder**, each app shows its position. The highlighted app shows **↕**.
 - **Choose a style** shows **Recommended** on the left and **Light** on the right. Each card shows a picture of its home screen. **Recommended** has the tick. No location is set. Each button label is on one line.
 - **Light** turns off the optional integrations. **Recommended** turns them on only when setup is complete.
-- Examine each row of **Customise**. Change the font on the last row.
-- Set **Music controls** to off. **Music idle display** and **Artist photos** do not show. Set **Weather** to off. **Temperature** does not show.
+- Push OK on **Recommended**. **Final touches** shows immediately. Push Back. Push OK on **Light**. The closing screen shows immediately.
+- Examine each row of **Customise**. Change the font on the last row. Push Back. **Keep my settings** has the highlight. Select it. The font does not change.
+- Set **Music controls** to off. **Music idle display** and **Artist photos** do not show. Set **Weather** to off. **Temperature** does not show. Set **Live Activities** to off. **Continue** opens the closing screen.
 - Examine Back, an interrupted setup, refused permissions, and the return from notification settings. A refused permission or no weather city does not stop the setup.
 - In **Final touches**, select **Music controls**. On SHIELD TV, a dialog shows the path. **Open Settings** opens the Android settings. A device with a direct screen opens that screen immediately.
 - In **Final touches**, allow TV listings access. **Live Activities** shows **Checking…**, then **Connected**. Each selected app that shares rows offers its own row choice.
 - In the city dialog, the Enter key closes the keyboard. With an empty field, it moves to **Cancel**.
-- The closing screen shows **Enter Telum** after four seconds. Home then shows.
+- The closing screen shows **Enter Telum** after four seconds. Before that, Back does nothing. After that, Back shows the previous screen. **Enter Telum** opens Home.
 
 ## Home question
 
@@ -56,7 +57,7 @@ The behavior checks run on the Java virtual machine. They examine the idle timer
 ## Setup again
 
 - Select **Run setup again** in **Control centre**. Change the apps, the order, the features, the rows, and the city.
-- Select **Exit setup**. The live settings do not change.
+- Select **Exit setup**. The live settings do not change. Each screen between the welcome screen and the closing screen shows this button. No screen shows a Back button.
 - Do it again and select **Save and Enter**. All the changes apply together.
 - Android permission changes stay. Setup does not undo them.
 

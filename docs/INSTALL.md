@@ -363,9 +363,9 @@ Use the remote for these screens. The arrows move the highlight. OK selects. Bac
 2. On the welcome screen, select **Next**. **Next** shows after four seconds.
 3. On **Choose your apps**, push OK on an app to add it or remove it. All apps are selected at the start.
 4. To change the order, select **Reorder**. Push OK on an app. Push Up or Down to move it. Push OK again to place it. The first five apps fill the top row of Home. Then select **Continue**.
-5. On **Choose a style**, push OK on **Recommended** or **Light**. Then select **Continue with Recommended** or **Continue with Light**.
+5. On **Choose a style**, push OK on **Recommended** or **Light**. Telum saves your selection and shows the next screen.
 6. To change single settings, select **Customise** in place of step 5. The **Features** screen shows. Push OK on a setting to change it. Select **Continue** when you are done.
-7. On **Final touches**, connect the features that you selected, or skip them. You can connect them later. On SHIELD TV, **Music controls** shows the path to the setting. Then select **Finish**.
+7. **Final touches** shows only if **Music controls**, **Live Activities**, or **Weather** is on. Connect the features that you selected, or skip them. You can connect them later. On SHIELD TV, **Music controls** shows the path to the setting. Then select **Finish**.
 8. The closing screen shows **Enter Telum** after four seconds. Select it.
 9. Telum asks **Make Telum your Home?** Go to step 9.
 
@@ -377,7 +377,7 @@ To open **Control centre** from Home:
 2. Push Right. The highlight moves to **Control centre**.
 3. Push OK.
 
-To do the setup again later, open **Control centre** and select **Run setup again**.
+To do the setup again later, open **Control centre** and select **Run setup again**. If your settings are different from **Recommended** and **Light**, **Choose a style** also shows **Keep my settings**. Select it to go to the next screen without a change.
 
 ## 9. Select Telum as Home
 

@@ -122,7 +122,7 @@ class OnboardingView(
         }
     }
 
-    /** One line, as wide as its words: "Continue with Recommended" must never wrap. */
+    /** One line, as wide as its words. */
     private fun button(title: String, key: String, action: () -> Unit) = label(title, 14f, ink, 700).apply {
         gravity = Gravity.CENTER
         maxLines = 1
@@ -184,6 +184,7 @@ class OnboardingView(
         animate().alpha(1f).setDuration(if (choices.motion) 900L else 300L).start()
     }
 
+    /** To the page [step] names: the first one, or the one that led to the closing title. */
     private fun leaveTitle() = fadeTo(out = 700L, back = 450L) {
         titling = false
         titleAction = null
@@ -209,6 +210,9 @@ class OnboardingView(
             render()
         }
     }
+
+    /** Final touches has nothing to connect with every feature off. Setup then ends, and resumes, on this page. */
+    private fun goOn() = if (choices.music || choices.watching || choices.weather) go(3) else finish()
 
     private fun finish() {
         val draft = selection ?: return
@@ -244,7 +248,8 @@ class OnboardingView(
     fun back(): Boolean {
         if (transitioning) return true
         if (titling) {
-            if (opening && replay) exit()
+            // With no button to focus yet, Back arrives from the activity, past dispatchKeyEvent.
+            if (opening) { if (replay) exit() } else if (titleAction?.isFocusable == true) leaveTitle()
             return true
         }
         if (step == 0 && picker?.handleBack() == true) return true
@@ -329,7 +334,7 @@ class OnboardingView(
         if (step > 0) footer()
         val target = focus?.let { controls[it] } ?: when (step) {
             0 -> null
-            1 -> controls[if (choices == SetupChoices.LIGHT) "light" else "recommended"]
+            1 -> controls["next"] ?: chosenCard()
             else -> options.firstOrNull() ?: controls["next"]
         }
         if (step == 0) picker?.focusFirstApp() ?: controls["retry"]?.requestFocus() else target?.requestFocus()
@@ -355,30 +360,32 @@ class OnboardingView(
         }
     }
 
+    private fun chosenCard() = controls.getValue(if (choices == SetupChoices.LIGHT) "light" else "recommended")
+
     private fun footer() {
         space(this, 14)
         val footer = row()
-        if (replay) footer.addView(button("Exit setup", "exit") { exit() }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(10) })
-        footer.addView(button("Back", "back") { back() }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
+        if (replay) footer.addView(button("Exit setup", "exit") { exit() }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
         footer.addView(View(context), LayoutParams(0, 1, 1f))
-        if (step == 1) footer.addView(button("Customise", "customize") { go(2) },
-            LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(12) })
-        footer.addView(button(when (step) {
-            1 -> if (choices.presetName == "Custom") "Continue with my choices" else "Continue with ${choices.presetName}"
-            3 -> if (replay) "Save and Enter" else "Finish"
-            else -> "Continue"
-        }, "next") { if (step == 3) finish() else go(3) }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
+        if (step == 1) footer.addView(button("Customise", "customize") { go(2) }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
+        val next = when (step) {
+            // OK on a card goes on. Settings that match neither card need their own way.
+            1 -> if (choices.presetName == "Custom") "Keep my settings" else null
+            2 -> "Continue"
+            else -> if (replay) "Save and Enter" else "Finish"
+        }
+        if (next != null) footer.addView(button(next, "next") { if (step == 3) finish() else goOn() },
+            LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)).apply { marginStart = dp(12) })
         addView(footer)
-        val next = controls.getValue("next")
-        val up = if (step == 1) controls.getValue(if (choices == SetupChoices.LIGHT) "light" else "recommended") else options.lastOrNull()
-        listOfNotNull(controls["exit"], controls["back"], controls["customize"], next).forEach { button ->
+        val up = if (step == 1) chosenCard() else options.lastOrNull()
+        val buttons = listOfNotNull(controls["exit"], controls["customize"], controls["next"])
+        buttons.forEachIndexed { index, button ->
+            button.nextFocusLeftId = (buttons.getOrNull(index - 1) ?: button).id
+            button.nextFocusRightId = (buttons.getOrNull(index + 1) ?: button).id
             button.nextFocusUpId = up?.id ?: button.id
             button.nextFocusDownId = button.id
         }
-        if (step == 1) {
-            controls.getValue("recommended").nextFocusDownId = next.id
-            controls.getValue("light").nextFocusDownId = next.id
-        }
+        if (step == 1) for (card in listOf("recommended", "light")) controls.getValue(card).nextFocusDownId = buttons.last().id
     }
 
     private fun appSelection(body: LinearLayout) {
@@ -409,7 +416,7 @@ class OnboardingView(
             }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(34)))
             space(card, 12)
             card.addView(HomePreview(context, preset))
-            interactive(card, key, selected) { update(preset, key) }
+            interactive(card, key, selected) { choices = preset; prefs.saveSetupDraft(preset); goOn() }
             card.contentDescription = "$name. $detail ${if (selected) "Selected" else "Press OK to select"}"
             body.addView(card, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
                 if (key == "recommended") marginEnd = dp(16)
@@ -525,7 +532,6 @@ class OnboardingView(
         if (choices.weather) option(items, "city", "Weather city",
             prefs.setupLocation.place.substringBefore(',').ifBlank { "Choose city" },
             "Your search is sent to Open-Meteo. Telum doesn't use your device's location.") { host.chooseCity() }
-        if (!choices.music && !choices.watching && !choices.weather) items.addView(label("Nothing else to set up.", 20f, muted))
     }
 
     /** The rows each app shares, or null while they are first read; then the page renders again. */
