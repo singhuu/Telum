@@ -78,8 +78,8 @@ If the TV does not show the approval message, open **Developer options**. Select
 | --- | --- | --- |
 | No intro shows | The device has no OpenGL ES 3.0, or the intro already played after this restart. | This is correct. The setup continues without the intro. |
 | No sound during the intro | **Intro sound** is off, or the TV volume is low. | Set **Control centre** › **Telum** › **Intro sound** to on. |
-| **Choose your apps** shows **No apps found**, or the list stops | The app list did not load. | Select **Try again**. |
-| **Continue** does not operate on **Choose your apps** | No app is selected. | Select at least one app. |
+| **Bring over your favourites** shows **No apps found**, or the list stops | The app list did not load. | Select **Try again**. |
+| **Continue** does not operate on **Bring over your favourites** | No app is selected. | Select at least one app. |
 | **Final touches** does not show | **Music controls**, **Live Activities**, and **Weather** are off. | This is correct. These features have nothing to connect. To use one, set it to on in **Control centre** › **Telum**. |
 | Music controls show no music | Notification access is off. | In **Final touches**, select **Music controls**. In the Android settings, turn on **Telum music controls**. |
 | No city shows for weather | The city search failed. | Make sure that the TV device has an internet connection. Type the city name again. |

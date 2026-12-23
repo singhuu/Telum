@@ -383,7 +383,7 @@ class OnboardingView(
         stage.framed = true
         val inset = dp(14)
         panel.addView(dots(if (step < FEATURES) step + 1 else step), LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(6)).apply { marginStart = inset })
-        panel.addView(label(TextView(context), listOf("Choose your apps", "Choose a style", "Features", "Final touches")[step], 30f, Color.WHITE, 700),
+        panel.addView(label(TextView(context), listOf("Bring over your favourites", "Choose a style", "Features", "Final touches")[step], 30f, Color.WHITE, 700),
             LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = inset; topMargin = dp(16); bottomMargin = dp(18) })
         if (step == APPS && entries.isEmpty()) {
             panel.addView(label(TextView(context), if (inventoryLoaded) "No apps found." else "Loading apps…", 18f, muted, 500),
@@ -409,7 +409,7 @@ class OnboardingView(
         if (shown.focusRow(focus)) return
         when (step) {
             APPS -> shown.focusRow(entriesInOrder().firstOrNull()?.key)
-            STYLE -> shown.focusRow(if (choices.presetName == "Custom") "keep" else if (choices == SetupChoices.LIGHT) "light" else "recommended")
+            STYLE -> shown.focusRow(if (choices.presetName == "Custom") "keep" else if (choices == SetupChoices.MINIMAL) "minimal" else "recommended")
             else -> if (!shown.focusEdge(last = false)) buttons.first().requestFocus()
         }
     }
@@ -478,7 +478,7 @@ class OnboardingView(
             APPS -> home.copy(focus = if (key == null || key == "all") apps.firstOrNull()?.key else key, place = placeOf(key), moving = moving != null, music = 0f, watching = 0f)
             STYLE -> when (key) {
                 "recommended" -> SetupScene(SetupChoices.RECOMMENDED, apps, video, tourMs = 2600L)
-                "light" -> SetupScene(SetupChoices.LIGHT, apps, video)
+                "minimal" -> SetupScene(SetupChoices.MINIMAL, apps, video)
                 else -> home
             }
             FEATURES -> when (key) {
@@ -569,7 +569,7 @@ class OnboardingView(
                 swatch = Palette.theme(choices.wallpaper).let { intArrayOf(it.a, it.b, it.c) }, chosen = true, large = true) { goOn() } else null,
             card("recommended", "Recommended", SetupChoices.RECOMMENDED, AURORA, "Colours from your apps and smooth animations. " +
                 "Music controls, idle artwork and artist photos. Live Activities and weather for your city."),
-            card("light", "Light", SetupChoices.LIGHT, intArrayOf(0xFF6B7183.toInt(), 0xFF2A2E39.toInt()), "Just your apps. A plain background and reduced motion."),
+            card("minimal", "Minimal", SetupChoices.MINIMAL, intArrayOf(0xFF6B7183.toInt(), 0xFF2A2E39.toInt()), "Just your apps. A plain background and reduced motion."),
             SetupRow("customize", "Customise", "Customise. Press OK to choose each feature.", glyph = "sliders", large = true) { go(FEATURES) },
         )
     }

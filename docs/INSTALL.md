@@ -363,9 +363,9 @@ Steps 3 to 7 show a list on the left and a small Home on the right. The small Ho
 
 1. An intro with stars plays. Push OK or an arrow to skip it. The volume buttons do not skip it. Devices without OpenGL ES 3.0 do not show the intro.
 2. On the welcome screen, select **Next**. **Next** shows after four seconds.
-3. On **Choose your apps**, push OK on an app to add it or remove it. All apps are selected at the start. Push OK on **All apps** to select all the apps. If all the apps are selected, this removes all of them from the selection.
+3. On **Bring over your favourites**, push OK on an app to add it or remove it. All apps are selected at the start. Push OK on **All apps** to select all the apps. If all the apps are selected, this removes all of them from the selection.
 4. To change the order, hold OK on a selected app. Its row turns light green and shows **OK to place**. Push Up or Down to move the app. Push OK to place it, or push Back to cancel. The first five selected apps fill the top row of Home. When you are done, push Right. The highlight moves to **Continue**. Push OK.
-5. On **Choose a style**, move the highlight to **Recommended** or **Light**. The small Home shows that style. Push OK to select it. Telum saves your selection and shows the next screen.
+5. On **Choose a style**, move the highlight to **Recommended** or **Minimal**. The small Home shows that style. Push OK to select it. Telum saves your selection and shows the next screen.
 6. To change single settings, select **Customise** in place of step 5. The **Features** screen shows. Push OK on a setting to change it. Left and Right also change it. The small Home shows the result. Select **Continue** when you are done.
 7. **Final touches** shows only if **Music controls**, **Live Activities**, or **Weather** is on. Push OK on a row to connect the feature, or skip it. You can connect it later.
    - **Music controls** shows **Open Settings**. On SHIELD TV, Telum then shows the path to the setting.
@@ -384,7 +384,7 @@ To open **Control centre** from Home:
 2. Push Right. The highlight moves to **Control centre**.
 3. Push OK.
 
-To do the setup again later, open **Control centre** and select **Run setup again**. If your settings are different from **Recommended** and **Light**, **Choose a style** also shows **Keep my settings** at the top of the list. Select it to go to the next screen without a change.
+To do the setup again later, open **Control centre** and select **Run setup again**. If your settings are different from **Recommended** and **Minimal**, **Choose a style** also shows **Keep my settings** at the top of the list. Select it to go to the next screen without a change.
 
 ## 9. Select Telum as Home
 
