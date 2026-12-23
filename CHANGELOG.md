@@ -2,9 +2,15 @@
 
 The release workflow copies the section of each version into its release notes. Add a section before you push the version tag.
 
-## Unreleased
+## 0.2.0
 
 - Live Activities for Plex. Link your Plex account in setup or in **Control centre** › **Telum** to see the titles to continue from your Plex Media Server.
+- A new setup. Each screen has a list on the left and a small Home on the right. The small Home shows each selection immediately, with your own apps.
+- Fewer steps in setup. OK on a style selects it and shows the next screen. **Final touches** shows only if a feature has something to connect.
+- A new way to move an app in setup. Hold OK on the app, then push Up or Down.
+- The style **Light** has a new name, **Minimal**. Its settings are the same.
+- Artist photos in full color, at up to 1920 × 1080. Telum does not add grain to them. They fade from one track to the next.
+- Less work for music artwork, hidden apps, TV listings, and the intro. No speed measurement of these changes exists.
 
 ## 0.1.0
 

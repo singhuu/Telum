@@ -37,7 +37,7 @@ body:
     attributes:
       label: Telum version
       description: Control centre › Telum › About Telum, or the release that you installed.
-      placeholder: 0.1.0
+      placeholder: 0.2.0
     validations:
       required: true
   - type: textarea
