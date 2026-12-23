@@ -17,14 +17,13 @@ import kotlin.math.sin
 
 /**
  * The opening and closing titles of setup. The wordmark settles, the headline's words rise in one
- * by one and catch a passing light, then the line beneath appears. The sequence lasts [DURATION]
- * and then the view stops drawing. Reduced motion keeps the timing and only fades.
+ * by one and catch a passing light. The sequence lasts [DURATION] and then the view stops drawing.
+ * Reduced motion keeps the timing and only fades.
  */
 @SuppressLint("ViewConstructor") // Created by OnboardingView with its text, never from XML.
 class SetupTitleView(
     context: Context,
     private val headline: String,
-    private val subline: String,
     font: String,
     private val motion: Boolean,
 ) : View(context) {
@@ -33,7 +32,6 @@ class SetupTitleView(
     }
 
     private val ink = Color.rgb(244, 246, 252)
-    private val muted = Color.rgb(168, 181, 201)
     private val accent = Color.rgb(164, 228, 211)
     private val mark = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Fonts.face(context.assets, font, 800)
@@ -46,12 +44,6 @@ class SetupTitleView(
         color = ink
     }
     private val sheen = TextPaint(head)
-    private val sub = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Fonts.face(context.assets, font, 500)
-        textSize = sp(24f)
-        color = muted
-        textAlign = Paint.Align.CENTER
-    }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sheenMatrix = Matrix()
     private var sheenShader: LinearGradient? = null
@@ -60,12 +52,11 @@ class SetupTitleView(
     private var headWidth = 0f
     private var markY = 0f
     private var headY = 0f
-    private var subY = 0f
     private var glowY = 0f
     private var started = 0L
 
     init {
-        contentDescription = "$headline $subline"
+        contentDescription = headline
     }
 
     private fun sp(value: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
@@ -95,11 +86,10 @@ class SetupTitleView(
         }
         val headMetrics = head.fontMetrics
         val headHeight = headMetrics.descent - headMetrics.ascent
-        val block = mark.textSize + dp(28f) + headHeight + dp(22f) + sub.textSize
+        val block = mark.textSize + dp(28f) + headHeight
         val top = (h - block) / 2f
         markY = top + mark.textSize
         headY = markY + dp(28f) - headMetrics.ascent
-        subY = headY + headMetrics.descent + dp(22f) + sub.textSize
         glowY = headY - headHeight / 3f
         glow.shader = RadialGradient(w / 2f, glowY, w * .42f,
             intArrayOf(Color.argb(70, 164, 228, 211), Color.argb(34, 139, 120, 214), Color.TRANSPARENT),
@@ -157,10 +147,6 @@ class SetupTitleView(
                 canvas.drawText(headline, headLeft, headY, sheen)
             }
         }
-
-        val subIn = phase(t, 2900, 900)
-        sub.alpha = (255 * subIn).toInt()
-        canvas.drawText(subline, cx, subY + if (motion) (1f - subIn) * dp(14f) else 0f, sub)
 
         if (t < DURATION) postInvalidateOnAnimation()
     }

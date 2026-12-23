@@ -361,11 +361,11 @@ Use the remote for these screens. The arrows move the highlight. OK selects. Bac
 
 1. An intro with stars plays. Push OK or an arrow to skip it. The volume buttons do not skip it. Devices without OpenGL ES 3.0 do not show the intro.
 2. On the welcome screen, select **Next**. **Next** shows after four seconds.
-3. On **Your apps**, push OK on an app to add it or remove it. All apps are selected at the start.
-4. To change the order, select **Arrange apps**. The first five apps fill the top row of Home. Then select **Continue**.
-5. On **Your style**, highlight **Recommended** or **Light**. Then select **Continue with Recommended** or **Continue with Light**.
-6. To change single settings, select **Customize** in place of step 5. The **Your features** screen shows. Select **Continue** when you are done.
-7. On **Final touches**, connect the features that you selected, or skip them. You can connect them later. Then select **Start using Telum**.
+3. On **Choose your apps**, push OK on an app to add it or remove it. All apps are selected at the start.
+4. To change the order, select **Reorder**. Push OK on an app. Push Up or Down to move it. Push OK again to place it. The first five apps fill the top row of Home. Then select **Continue**.
+5. On **Choose a style**, push OK on **Recommended** or **Light**. Then select **Continue with Recommended** or **Continue with Light**.
+6. To change single settings, select **Customise** in place of step 5. The **Features** screen shows. Push OK on a setting to change it. Select **Continue** when you are done.
+7. On **Final touches**, connect the features that you selected, or skip them. You can connect them later. On SHIELD TV, **Music controls** shows the path to the setting. Then select **Finish**.
 8. The closing screen shows **Enter Telum** after four seconds. Select it.
 9. Telum asks **Make Telum your Home?** Go to step 9.
 
@@ -487,7 +487,7 @@ Open **Control centre** › **Telum**. Setup also offers these features.
 
 | Feature | Setup |
 | --- | --- |
-| Music controls | Set **Music controls** to on. In Android settings, give notification access to **Telum music controls**. On SHIELD TV, the setup screen shows the steps. Start music in a music app. Then push Home. |
+| Music controls | Set **Music controls** to on. In Android settings, give notification access to **Telum music controls**. On SHIELD TV, select **Special app access** › **Notification access** › **Telum music controls**. Start music in a music app. Then push Home. |
 | Music idle display | Music controls must be on. Set **Music idle display** to on. Play music in Spotify, YouTube Music, Amazon Music, or TuneIn. Do not touch the remote for 60 seconds. Dim album art shows. Push an arrow to show the tiles. |
 | Live Activities | Set **Live Activities** to on. Allow TV listings access when Android asks. Select the rows in **What each app shows**. Each app decides what it shares. |
 | Artist photos | Music controls must be on. Set **Artist photos** to on. Telum sends artist names to TheAudioDB. Album art shows when no photo is available. |
