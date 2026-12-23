@@ -72,6 +72,10 @@ The behavior checks run on the Java virtual machine. They examine the idle timer
 - Examine known app colors and an app that has no profile. An app without an icon still has a usable tile.
 - Allow TV listings. Rows with progress show. Rows that you select in **What each app shows** show. With no rows, the normal app view shows.
 - Turn off rows during a query or a download. The results do not come back.
+- Link a Plex account that has a personal server. The titles to continue show, with posters and progress. Select one. The Plex app opens that title at the saved position.
+- Play a different Plex title and return to Home. The row changes.
+- Stop the Plex server and return to Home. The rows of the other apps show without delay. **Plex account** shows **Server offline**.
+- Select **Unlink**. The Plex row goes away. Telum is not in the device list of the Plex account.
 
 ## Privacy and network
 

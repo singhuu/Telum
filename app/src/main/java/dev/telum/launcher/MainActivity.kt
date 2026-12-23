@@ -27,6 +27,7 @@ import android.os.UserHandle
 import android.provider.Settings
 import android.text.InputType
 import android.view.ContextThemeWrapper
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -34,6 +35,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.TextView
 import android.app.ActivityOptions
 import android.app.NotificationManager
 
@@ -77,6 +79,8 @@ class MainActivity : Activity(), HomeView.Host {
     private val main = Handler(Looper.getMainLooper())
     private var started = false
     private val defaultHome = DefaultHome(this)
+    /** Open while Telum waits for a Plex code to be entered. */
+    private var plexLinking: AlertDialog? = null
 
     private val tick = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -423,6 +427,8 @@ class MainActivity : Activity(), HomeView.Host {
         try { unregisterReceiver(tick) } catch (_: IllegalArgumentException) {}
         content.stop()
         media.stop()
+        // Closing it also stops the checks for the code.
+        plexLinking?.dismiss()
         // Opened from another launcher, then made Home: Android has started the Home instance,
         // so this one would only be a second copy in memory.
         if (!intent.hasCategory(Intent.CATEGORY_HOME) && defaultHome.isTelum()) finish()
@@ -516,7 +522,7 @@ class MainActivity : Activity(), HomeView.Host {
             "credits" -> {
                 val dialog = AlertDialog.Builder(this, R.style.Theme_Telum_Dialog)
                     .setTitle("Credits and privacy")
-                    .setMessage("Telum source: GPL-3.0-only.\n\nInter and Manrope fonts: SIL Open Font License 1.1.\n\nSetup's tick icons: Material Symbols by Google, Apache License 2.0.\n\nWeather by Open-Meteo, CC BY 4.0. Enabling weather sends your chosen city and coordinates to Open-Meteo.\nhttps://open-meteo.com/\nhttps://creativecommons.org/licenses/by/4.0/\n\nOptional artist photos by TheAudioDB. Enabling them sends artist names to TheAudioDB and downloads images from its image hosts.\nhttps://www.theaudiodb.com/\n\nApp artwork comes from installed apps and the addresses they publish. Image hosts receive your IP address and image request. Notification access is used for media sessions; Telum does not store notification contents. No analytics or Telum account.")
+                    .setMessage("Telum source: GPL-3.0-only.\n\nInter and Manrope fonts: SIL Open Font License 1.1.\n\nSetup's tick icons: Material Symbols by Google, Apache License 2.0.\n\nWeather by Open-Meteo, CC BY 4.0. Enabling weather sends your chosen city and coordinates to Open-Meteo.\nhttps://open-meteo.com/\nhttps://creativecommons.org/licenses/by/4.0/\n\nOptional artist photos by TheAudioDB. Enabling them sends artist names to TheAudioDB and downloads images from its image hosts.\nhttps://www.theaudiodb.com/\n\nOptional Plex link. Linking an account sends requests to plex.tv and your Plex servers to read what you're watching. Telum is not affiliated with Plex.\n\nApp artwork comes from installed apps and the addresses they publish. Image hosts receive your IP address and image request. Notification access is used for media sessions; Telum does not store notification contents. No analytics or Telum account.")
                     .setPositiveButton("Close", null).show()
                 dialog.findViewById<android.widget.TextView>(android.R.id.message)?.let {
                     android.text.util.Linkify.addLinks(it, android.text.util.Linkify.WEB_URLS)
@@ -632,6 +638,83 @@ class MainActivity : Activity(), HomeView.Host {
                 }
             }
         }
+        dialog.show()
+    }
+
+    override fun plexAccount() {
+        val status = content.plex.status
+        if (status == PlexStatus.NOT_LINKED) { linkPlex(); return }
+        val dialog = AlertDialog.Builder(this, R.style.Theme_Telum_Dialog)
+            .setTitle("Plex account")
+            .setMessage(if (status == PlexStatus.OFFLINE) "Your Plex server didn't answer. Make sure it's on and connected."
+                else "Home shows what you're watching on Plex.")
+            .setPositiveButton("Close", null)
+            .setNegativeButton("Unlink") { _, _ ->
+                content.unlinkPlex { signedOut ->
+                    if (!isDestroyed) home.toast(if (signedOut) "Plex is unlinked"
+                        else "Plex is unlinked here. Remove Telum from your devices at plex.tv too.")
+                }
+            }
+            .create()
+        dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus() }
+        dialog.show()
+    }
+
+    /** Shows the code to enter at plex.tv/link and waits for it. Closing the dialog stops the wait. */
+    private fun linkPlex() {
+        val code = TextView(ContextThemeWrapper(this, R.style.Theme_Telum_Dialog)).apply {
+            textSize = 44f
+            letterSpacing = 0.3f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(0, (16 * resources.displayMetrics.density).toInt(), 0, 0)
+        }
+        val dialog = AlertDialog.Builder(this, R.style.Theme_Telum_Dialog)
+            .setTitle("Link Plex")
+            .setMessage("Getting a code…")
+            .setView(code)
+            .setPositiveButton("Try again", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        var cancel = {}
+        dialog.setOnDismissListener { cancel(); plexLinking = null }
+        dialog.setOnShowListener {
+            val again = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            fun stopped(message: String) {
+                dialog.setMessage(message)
+                code.visibility = View.GONE
+                again.visibility = View.VISIBLE
+                again.requestFocus()
+            }
+            fun begin() {
+                dialog.setMessage("Getting a code…")
+                code.visibility = View.GONE
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus()
+                again.visibility = View.GONE
+                cancel = content.plex.link { state ->
+                    // Android tells the dismiss listener a moment after the dialog has closed.
+                    if (!dialog.isShowing || isDestroyed) return@link
+                    when (state) {
+                        is PlexLink.Code -> {
+                            dialog.setMessage("Open plex.tv/link on your phone or computer and enter this code. Telum reads what you're watching from your Plex servers.")
+                            code.text = state.code
+                            code.visibility = View.VISIBLE
+                        }
+                        PlexLink.Linked -> {
+                            dialog.dismiss()
+                            home.toast("Plex is linked")
+                            home.refreshPages()
+                            content.start { home.contentChanged() }
+                        }
+                        PlexLink.Expired -> stopped("That code expired.")
+                        PlexLink.Failed -> stopped("Couldn't reach Plex. Check your connection, then try again.")
+                    }
+                }
+            }
+            again.setOnClickListener { begin() }
+            begin()
+        }
+        plexLinking = dialog
         dialog.show()
     }
 

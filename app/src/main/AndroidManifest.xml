@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Optional weather, artist lookups and artwork downloads. See Credits and privacy. -->
+    <!-- Optional weather, artist lookups, Plex link and artwork downloads. See Credits and privacy. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- "Show what you're watching": read the rows other apps publish for the TV home screen.

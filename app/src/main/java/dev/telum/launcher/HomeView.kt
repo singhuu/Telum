@@ -67,11 +67,13 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
         /** The name the TV gives Google's TV launcher, for example "Android TV Home". */
         fun stockHomeName(): String
         fun reloadApps()
-        /** Rows other apps publish (continue watching); see Content. */
+        /** Rows other apps publish (continue watching), and Plex's; see Content. */
         fun content(): Content
         fun openProgramme(pkg: String, programme: Programme)
         /** Turns Live Activities on (asking Android for permission) or off. */
         fun setWatching(on: Boolean)
+        /** Links the user's Plex account, or shows the link and offers to remove it. */
+        fun plexAccount()
         /** What other apps are playing; see Media. */
         fun media(): Media
         /** Turns music controls on (sending the user to grant notification access first) or off. */
@@ -2150,6 +2152,14 @@ class HomeView(context: Context, private val host: Host, private val prefs: Pref
             SheetItem("play", "Live Activities", value = { if (host.content().enabled) "On" else "Off" },
                 choice = { host.setWatching(!host.content().enabled) }),
             SheetItem("rows", "What each app shows", chevron = true, enabled = host.content().enabled) { pushPage(rowsPage()) },
+            // The Plex app gives Android TV only recommendations, so its row needs a sign-in.
+            // A linked account can always be unlinked, also with Live Activities off or Plex removed.
+            (host.content().plex.status != PlexStatus.NOT_LINKED).let { linked ->
+                if (linked || host.allApps().any { it.pkg == PLEX_APP })
+                    SheetItem("play", "Plex account", value = { host.content().plex.status.label }, chevron = true,
+                        enabled = linked || host.content().enabled) { host.plexAccount() }
+                else null
+            },
             // What other apps are playing, with play, pause and skip. Needs notification access.
             SheetItem("music", "Music controls", value = { if (host.media().enabled) "On" else "Off" },
                 choice = { host.setMusicControls(!host.media().enabled) }),
