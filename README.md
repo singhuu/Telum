@@ -28,7 +28,7 @@ The dim music display moves the artwork each minute. It does not change the scre
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/setup-style.png" alt="The setup step How do you like your home screen, with the Recommended and Light styles."><br>Guided setup: select Recommended or Light, or select Customize.</td>
+    <td width="50%"><img src="docs/images/setup-style.png" alt="The setup step Choose a style. The Recommended and Light cards each show a picture of the home screen."><br>Guided setup: select Recommended or Light, or select Customise.</td>
     <td width="50%"><img src="docs/images/tile-menu.png" alt="The tile menu of YouTube on Telum Home, with Move, Hide from home, and App info."><br>Hold OK on a tile to move it or hide it.</td>
   </tr>
   <tr>

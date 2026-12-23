@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
@@ -32,8 +33,6 @@ class OnboardingView(
         fun connectWatching()
         fun chooseCity()
         fun retryApps()
-        /** The steps to notification access on this device, for the screen Telum opens. */
-        fun musicSteps(): List<String>
         fun previewActivities(result: (Map<String, List<Shelf>>) -> Unit)
         fun finish(choices: SetupChoices, selection: SetupApps)
         fun exit()
@@ -55,8 +54,6 @@ class OnboardingView(
     private val controls = mutableMapOf<String, View>()
     /** Rows of the settings lists, in order. They route Up and Down themselves. */
     private val options = mutableListOf<View>()
-    private var sideTitle: TextView? = null
-    private var sideText: TextView? = null
     private var entries = emptyList<AppEntry>()
     private var inventoryLoaded = false
     private var inventoryChanged = false
@@ -81,7 +78,7 @@ class OnboardingView(
 
     init {
         orientation = VERTICAL
-        setPadding(dp(40), dp(22), dp(40), dp(18))
+        setPadding(dp(40), dp(32), dp(40), dp(24))
         background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
             intArrayOf(Color.rgb(19, 36, 48), Color.rgb(12, 17, 28), Color.rgb(33, 25, 44)))
         if (showIntro) {
@@ -160,14 +157,14 @@ class OnboardingView(
         removeCallbacks(revealAction)
         clearPage()
         gravity = Gravity.CENTER
-        val (headline, subline) = when {
-            opening && replay -> "Welcome back." to "Let's fine-tune your Home."
-            opening -> "Welcome to your new Home." to "Let's make it yours."
-            replay -> "All set." to "Your changes are saved."
-            else -> "Make yourself at home." to "Your new Home is ready."
+        val headline = when {
+            opening && replay -> "Welcome back."
+            opening -> "Welcome to your new Home."
+            replay -> "All set."
+            else -> "Make yourself at home."
         }
-        val view = SetupTitleView(context, headline, subline, choices.typeface, choices.motion)
-        addView(view, LayoutParams(LayoutParams.MATCH_PARENT, dp(280)))
+        val view = SetupTitleView(context, headline, choices.typeface, choices.motion)
+        addView(view, LayoutParams(LayoutParams.MATCH_PARENT, dp(240)))
         val action = button(if (opening) "Next" else "Enter Telum", "title") { if (opening) leaveTitle() else enter() }
         action.alpha = 0f
         action.translationY = dp(14).toFloat()
@@ -305,8 +302,6 @@ class OnboardingView(
         options.clear()
         scroller = null
         picker = null
-        sideTitle = null
-        sideText = null
     }
 
     private fun render(focus: String? = null) {
@@ -315,24 +310,12 @@ class OnboardingView(
         val scrollY = if (focus != null) scroller?.scrollY ?: 0 else 0
         clearPage()
         gravity = Gravity.TOP
-        val masthead = row()
-        masthead.addView(label("telum", 24f, ink, 800), LayoutParams(0, dp(42), 1f))
-        listOf("01  Your apps", "02  Your style", "03  Your features", "04  Final touches").forEachIndexed { index, text ->
-            masthead.addView(label(text, 11f, if (index == step) accent else muted, if (index == step) 800 else 500),
-                LayoutParams(dp(130), LayoutParams.WRAP_CONTENT))
-        }
-        addView(masthead)
-        space(this, 10)
-        addView(label(listOf("Bring over your favourites.", "How do you like your home screen?",
-            "Choose what works for you.", "Final touches.")[step], 28f, ink, 700))
-        space(this, 7)
-        addView(label(listOf(
-            "Choose the apps you want on Home, then put them in order.",
-            "Pick a starting point. Customize lets you fine-tune it.",
-            "Keep the features you want. Turn off the rest.",
-            "Connect what you chose, or skip it for now.",
-        )[step], 14f, muted))
-        space(this, 20)
+        val header = row()
+        header.addView(label(listOf("Choose your apps", "Choose a style", "Features", "Final touches")[step], 32f, ink, 700),
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(dots(if (step < 2) step + 1 else step))
+        addView(header)
+        space(this, 24)
         val body = row()
         body.gravity = Gravity.TOP
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -341,10 +324,6 @@ class OnboardingView(
             1 -> presets(body)
             2 -> customize(body)
             3 -> connections(body)
-        }
-        if (step == 1) {
-            space(this, 8)
-            addView(label("Artist photos send artist names to TheAudioDB. Weather sends your city to Open-Meteo.", 11f, muted))
         }
         // The app page carries its own footer.
         if (step > 0) footer()
@@ -363,19 +342,30 @@ class OnboardingView(
         }
     }
 
+    /** The place in setup. Features belong to the style, so the two pages share a dot. */
+    private fun dots(place: Int) = row().apply {
+        contentDescription = "Step $place of 3"
+        for (i in 1..3) {
+            val dot = GradientDrawable().apply {
+                setColor(if (i == place) accent else Color.rgb(74, 86, 105))
+                cornerRadius = dp(4).toFloat()
+            }
+            addView(View(context).apply { background = dot },
+                LayoutParams(dp(if (i == place) 24 else 8), dp(8)).apply { marginStart = dp(8) })
+        }
+    }
+
     private fun footer() {
         space(this, 14)
         val footer = row()
         if (replay) footer.addView(button("Exit setup", "exit") { exit() }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(10) })
         footer.addView(button("Back", "back") { back() }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
-        footer.addView(label(if (step == 2) "Press OK to change a setting." else "Change anytime in Control centre › Telum.",
-            11f, muted).apply { setPadding(dp(16), 0, dp(8), 0); gravity = Gravity.CENTER_VERTICAL },
-            LayoutParams(0, dp(44), 1f))
-        if (step == 1) footer.addView(button("Customize", "customize") { go(2) },
+        footer.addView(View(context), LayoutParams(0, 1, 1f))
+        if (step == 1) footer.addView(button("Customise", "customize") { go(2) },
             LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(12) })
         footer.addView(button(when (step) {
             1 -> if (choices.presetName == "Custom") "Continue with my choices" else "Continue with ${choices.presetName}"
-            3 -> if (replay) "Save and Enter" else "Start using Telum"
+            3 -> if (replay) "Save and Enter" else "Finish"
             else -> "Continue"
         }, "next") { if (step == 3) finish() else go(3) }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
         addView(footer)
@@ -394,7 +384,8 @@ class OnboardingView(
     private fun appSelection(body: LinearLayout) {
         if (!inventoryLoaded || entries.isEmpty()) {
             val status = column()
-            status.addView(label(if (inventoryLoaded) "No apps found." else "Finding your apps…", 20f, muted))
+            status.addView(label(if (inventoryLoaded) "No apps found." else "Loading apps…", 20f, muted),
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             space(status, 18)
             status.addView(button("Try again", "retry") { host.retryApps() }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
             body.addView(status)
@@ -408,83 +399,66 @@ class OnboardingView(
     }
 
     private fun presets(body: LinearLayout) {
-        fun card(name: String, key: String, preset: SetupChoices, tagline: String, detail: String) {
+        fun card(name: String, key: String, preset: SetupChoices, detail: String) {
             val selected = choices == preset
-            val card = column().apply { setPadding(dp(20), dp(14), dp(20), dp(14)) }
-            card.addView(label(if (selected) "Selected" else "", 10f, accent, 800))
-            space(card, 5)
-            card.addView(label(name, 24f, ink, 700))
-            space(card, 6)
-            card.addView(label(tagline, 14f, muted))
+            val card = column().apply { setPadding(dp(20), dp(18), dp(20), dp(20)) }
+            card.addView(label(name, 24f, ink, 700).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                compoundDrawablePadding = dp(10)
+                if (selected) setCompoundDrawablesRelative(null, null, tick(), null)
+            }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(34)))
             space(card, 12)
-            card.addView(HomePreview(context, preset), LayoutParams(LayoutParams.MATCH_PARENT, dp(76)))
-            space(card, 10)
-            card.addView(label(detail, 13f, ink).apply { setLineSpacing(dp(3).toFloat(), 1f) })
+            card.addView(HomePreview(context, preset))
             interactive(card, key, selected) { update(preset, key) }
-            card.contentDescription = "$name. $tagline. $detail. ${if (selected) "Selected" else "Press OK to select"}"
-            body.addView(card, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+            card.contentDescription = "$name. $detail ${if (selected) "Selected" else "Press OK to select"}"
+            body.addView(card, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
                 if (key == "recommended") marginEnd = dp(16)
             })
         }
-        card("Recommended", "recommended", SetupChoices.RECOMMENDED, "A richer home screen.",
-            "Colours from your apps and smooth animations.\nMusic controls, idle artwork and artist photos.\nLive Activities and weather for your city.")
-        card("Light", "light", SetupChoices.LIGHT, "Just your apps.",
-            "A plain background and reduced motion.\nNo music controls or artist photos.\nNo Live Activities or weather.")
+        card("Recommended", "recommended", SetupChoices.RECOMMENDED, "Colours from your apps and smooth animations. " +
+            "Music controls, idle artwork and artist photos. Live Activities and weather for your city.")
+        card("Light", "light", SetupChoices.LIGHT, "Just your apps. A plain background and reduced motion.")
         val recommended = controls.getValue("recommended")
         val light = controls.getValue("light")
         recommended.nextFocusRightId = light.id
         light.nextFocusLeftId = recommended.id
     }
 
-    /** Explains the focused row, so the rows themselves stay one line each. */
-    private fun side(body: LinearLayout, title: String, text: String) {
-        val side = column().apply { setPadding(0, dp(4), dp(36), 0) }
-        sideTitle = label(title, 20f, accent, 700)
-        sideText = label(text, 14f, ink).apply { setLineSpacing(dp(5).toFloat(), 1f) }
-        side.addView(sideTitle)
-        space(side, 12)
-        side.addView(sideText)
-        body.addView(side, LayoutParams(dp(330), LayoutParams.MATCH_PARENT))
+    private fun tick() = context.getDrawable(R.drawable.symbol_check_circle)!!.mutate().apply {
+        setTint(accent)
+        setBounds(0, 0, dp(26), dp(26))
     }
 
-    private fun explain(title: String, text: String) {
-        sideTitle?.text = title
-        sideText?.text = text
-    }
-
-    private fun list(body: LinearLayout): LinearLayout {
+    /** Lines up with the list in [SetupAppsView]. A [notice] stays in view under a list that scrolls. */
+    private fun list(body: LinearLayout, notice: String? = null): LinearLayout {
         val items = column()
         scroller = ScrollView(context).apply {
             isFillViewport = false
             isFocusable = false
-            clipToPadding = false
+            isVerticalScrollBarEnabled = false
             isVerticalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(28))
-            setPadding(dp(2), dp(2), dp(8), dp(2))
+            setFadingEdgeLength(dp(32))
             addView(items)
         }
-        body.addView(scroller, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        val page = column()
+        page.addView(scroller, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 1f))
+        if (notice != null) page.addView(label(notice, 13f, muted).apply { setPadding(dp(16), dp(8), 0, 0) })
+        body.addView(page, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(276) })
         return items
     }
 
     private fun option(parent: LinearLayout, key: String, title: String, value: String, detail: String,
-                       enabled: Boolean = true, indent: Boolean = false, action: () -> Unit): (String) -> Unit {
+                       indent: Boolean = false, action: () -> Unit): (String) -> Unit {
         val item = row().apply { setPadding(dp(if (indent) 36 else 16), 0, dp(16), 0) }
         item.addView(label(title, if (indent) 15f else 16f, if (indent) muted else ink, if (indent) 600 else 700).apply {
             maxLines = 1
         }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         val valueView = label(value, 14f, accent, 700).apply { maxLines = 1; setPadding(dp(12), 0, 0, 0) }
         item.addView(valueView)
-        interactive(item, key) { if (enabled) action() }
-        val paint = item.onFocusChangeListener
-        item.setOnFocusChangeListener { view, focused ->
-            paint.onFocusChange(view, focused)
-            if (focused) explain(title, detail)
-        }
-        if (!enabled) item.alpha = .5f
+        interactive(item, key, action = action)
         val setValue: (String) -> Unit = { shown ->
             valueView.text = shown
-            item.contentDescription = "$title. $shown. $detail${if (enabled) " Press OK to change." else ""}"
+            item.contentDescription = "$title. $shown. $detail Press OK to change."
         }
         setValue(value)
         options += item
@@ -492,14 +466,10 @@ class OnboardingView(
         return setValue
     }
 
-    private fun note(parent: LinearLayout, text: String) =
-        parent.addView(label(text, 13f, muted).apply { setPadding(dp(36), dp(4), dp(16), dp(12)) })
-
     private fun customize(body: LinearLayout) {
-        side(body, "Your features", "Select a setting to see what it does.")
         val items = list(body)
-        fun toggle(key: String, title: String, on: Boolean, detail: String, enabled: Boolean = true, next: () -> SetupChoices) =
-            option(items, key, title, if (on) "On" else "Off", detail, enabled) { update(next(), key) }
+        fun toggle(key: String, title: String, on: Boolean, detail: String, indent: Boolean = false, next: () -> SetupChoices) =
+            option(items, key, title, if (on) "On" else "Off", detail, indent) { update(next(), key) }
         option(items, "wallpaper", "Background", backgroundName(choices.wallpaper),
             "Follow the colours of the app you're on, or pick a fixed background.") {
             update(choices.copy(wallpaper = BACKGROUNDS[(BACKGROUNDS.indexOf(choices.wallpaper) + 1) % BACKGROUNDS.size]), "wallpaper")
@@ -510,21 +480,24 @@ class OnboardingView(
             "What you're watching, from apps that share it. Needs TV listings access.") { choices.copy(watching = !choices.watching) }
         toggle("music", "Music controls", choices.music,
             "Play, pause and skip from Home. Needs notification access.") { choices.copy(music = !choices.music) }
-        val needsMusic = "Turn on Music controls first."
-        toggle("idle", "Music idle display", choices.musicIdle,
-            if (choices.music) "Shows dimmed album art after a minute without input while music plays." else needsMusic,
-            choices.music) { choices.copy(musicIdle = !choices.musicIdle) }
-        toggle("photos", "Artist photos", choices.artistPhotos,
-            if (choices.music) "Shows artist photos while music plays. Artist names are sent to TheAudioDB." else needsMusic,
-            choices.music) { choices.copy(artistPhotos = !choices.artistPhotos) }
+        if (choices.music) {
+            toggle("idle", "Music idle display", choices.musicIdle,
+                "Shows dimmed album art after a minute without input while music plays.", indent = true) {
+                choices.copy(musicIdle = !choices.musicIdle)
+            }
+            toggle("photos", "Artist photos", choices.artistPhotos,
+                "Shows artist photos while music plays. Artist names are sent to TheAudioDB.", indent = true) {
+                choices.copy(artistPhotos = !choices.artistPhotos)
+            }
+        }
         toggle("weather", "Weather", choices.weather,
             "Shows the forecast for a city you choose. The city is sent to Open-Meteo.") { choices.copy(weather = !choices.weather) }
+        if (choices.weather) option(items, "units", "Temperature", if (choices.fahrenheit) "Fahrenheit" else "Celsius",
+            "Celsius or Fahrenheit.", indent = true) { update(choices.copy(fahrenheit = !choices.fahrenheit), "units") }
         option(items, "names", "App names", if (choices.names) "Always" else "When highlighted",
             "When names appear under your apps.") { update(choices.copy(names = !choices.names), "names") }
         option(items, "clock", "Clock", if (choices.clock24) "24-hour" else "12-hour",
             "12-hour or 24-hour time.") { update(choices.copy(clock24 = !choices.clock24), "clock") }
-        option(items, "units", "Temperature", if (choices.fahrenheit) "Fahrenheit" else "Celsius",
-            "Celsius or Fahrenheit.") { update(choices.copy(fahrenheit = !choices.fahrenheit), "units") }
         option(items, "font", "Font", Fonts.name(choices.typeface),
             "The typeface used throughout Telum.") { update(choices.copy(typeface = if (choices.typeface == "manrope") "inter" else "manrope"), "font") }
     }
@@ -532,33 +505,32 @@ class OnboardingView(
     private fun backgroundName(id: String) = if (id == "dynamic") "App colours" else id.replaceFirstChar { it.uppercase() }
 
     private fun connections(body: LinearLayout) {
-        val optional = "Everything here is optional. A feature you skip starts working once you connect it."
-        side(body, "All optional", optional)
-        val items = list(body)
+        val items = list(body, if (choices.music && choices.artistPhotos) "Artist names are sent to TheAudioDB." else null)
         if (choices.music) {
-            val steps = host.musicSteps().mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
-            option(items, "connectMusic", "Music controls", if (host.musicReady()) "Connected" else "Open Settings",
-                if (host.musicReady()) "Connected. Telum doesn't read or keep your notifications."
-                else "Turn on notification access in Settings:\n$steps\n\nTelum doesn't read or keep your notifications.") { host.connectMusic() }
+            val ready = host.musicReady()
+            option(items, "connectMusic", "Music controls", if (ready) "Connected" else "Open Settings",
+                (if (ready) "" else "Turn on notification access in Settings. ") + "Telum doesn't read or keep your notifications.") {
+                host.connectMusic()
+            }
         }
         if (choices.watching) {
             val ready = host.watchingReady()
-            option(items, "connectWatching", "Live Activities", if (ready) "Connected" else "Allow access",
+            // Setup resumed after a restart reads the rows and the app list at the same time.
+            val found = if (ready) readShelves().takeIf { inventoryLoaded } else null
+            option(items, "connectWatching", "Live Activities",
+                if (!ready) "Allow access" else if (found == null) "Checking…" else "Connected",
                 "Allow TV listings access to see what you're watching on Home. What appears depends on each app.") { host.connectWatching() }
-            if (ready) activities(items)
+            if (found != null) activities(items, found)
         }
         if (choices.weather) option(items, "city", "Weather city",
             prefs.setupLocation.place.substringBefore(',').ifBlank { "Choose city" },
             "Your search is sent to Open-Meteo. Telum doesn't use your device's location.") { host.chooseCity() }
-        if (!choices.music && !choices.watching && !choices.weather) {
-            explain("Nothing else to set up.", "Your apps and settings are ready.")
-        }
+        if (!choices.music && !choices.watching && !choices.weather) items.addView(label("Nothing else to set up.", 20f, muted))
     }
 
-    /** What each chosen app shows in Live Activities, chosen here so Home isn't empty at first. */
-    private fun activities(items: LinearLayout) {
-        val found = shelves
-        if (found == null && !previewing) {
+    /** The rows each app shares, or null while they are first read; then the page renders again. */
+    private fun readShelves(): Map<String, List<Shelf>>? {
+        if (shelves == null && !previewing) {
             previewing = true
             host.previewActivities { result ->
                 previewing = false
@@ -566,18 +538,14 @@ class OnboardingView(
                 refreshConnections()
             }
         }
-        // Setup resumed after a restart reads the rows and the app list at the same time.
-        if (found == null || !inventoryLoaded) {
-            note(items, "Checking your apps…")
-            return
-        }
+        return shelves
+    }
+
+    /** What each chosen app shows in Live Activities, chosen here so Home isn't empty at first. */
+    private fun activities(items: LinearLayout, found: Map<String, List<Shelf>>) {
         val chosen = selection?.let { s -> s.order.filter { it in s.selected } }.orEmpty()
         val apps = chosen.mapNotNull { key -> entries.firstOrNull { it.key == key } }
             .distinctBy { it.pkg }.filter { !found[it.pkg].isNullOrEmpty() }
-        if (apps.isEmpty()) {
-            note(items, "None of your apps share activities yet.")
-            return
-        }
         for (app in apps) {
             val rows = found.getValue(app.pkg)
             val auto = rows.any { it.progress }
@@ -595,38 +563,88 @@ class OnboardingView(
         }
     }
 
-    /** Local schematic only. It never fetches artwork, weather or media during setup. */
+    /**
+     * A small Home with what [choices] puts on it, in Home's own 960 x 540 units. A local
+     * drawing: setup never fetches artwork, weather or media for it.
+     */
     private class HomePreview(context: Context, private val choices: SetupChoices) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val colors = intArrayOf(0xff668d98.toInt(), 0xff8a789d.toInt(), 0xff638f82.toInt(), 0xffa18570.toInt(), 0xff708cae.toInt())
-        private val mood = Palette.theme(choices.wallpaper)
-        private val backgroundColors = if (choices.wallpaper == "dynamic") intArrayOf(0xff285762.toInt(), 0xff3e305b.toInt())
-            else intArrayOf(mood.a, mood.base)
-        private var gradient: LinearGradient? = null
-        init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            gradient = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), backgroundColors, null, Shader.TileMode.CLAMP)
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Fonts.face(context.assets, choices.typeface, 600)
+            textSize = 27f
+            textAlign = Paint.Align.RIGHT
         }
+        private val tiles = intArrayOf(0xff5f97a6.toInt(), 0xff8f78ad.toInt(), 0xff5f9c86.toInt(), 0xffbb8a62.toInt(), 0xff6a8dc0.toInt(),
+            0xffb06a78.toInt(), 0xff7d8fa3.toInt(), 0xff6c74b8.toInt(), 0xff93a066.toInt(), 0xff4f8fae.toInt())
+        private val backdrop = Palette.theme(choices.wallpaper).let { mood ->
+            val colors = if (choices.wallpaper == "dynamic") intArrayOf(0xff24616b.toInt(), 0xff2b3a63.toInt(), 0xff5a2f6b.toInt())
+                else intArrayOf(mood.b, mood.base)
+            LinearGradient(0f, 0f, 960f, 540f, colors, null, Shader.TileMode.CLAMP)
+        }
+        private val hills = Path().apply {
+            moveTo(676f, 214f)
+            cubicTo(730f, 160f, 770f, 190f, 806f, 222f)
+            cubicTo(840f, 196f, 880f, 186f, 912f, 204f)
+            lineTo(912f, 249f)
+            quadTo(912f, 259f, 902f, 259f)
+            lineTo(686f, 259f)
+            quadTo(676f, 259f, 676f, 249f)
+            close()
+        }
+
+        init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = MeasureSpec.getSize(widthMeasureSpec)
+            setMeasuredDimension(w, w * 9 / 16)
+        }
+
+        private fun bar(canvas: Canvas, x: Float, y: Float, w: Float, h: Float, color: Int, radius: Float = h / 2f) {
+            paint.color = color
+            canvas.drawRoundRect(x, y, x + w, y + h, radius, radius, paint)
+        }
+
         override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            paint.shader = gradient
-            canvas.drawRoundRect(0f, 0f, w, h, 12f, 12f, paint)
+            canvas.scale(width / 960f, height / 540f)
+            paint.shader = backdrop
+            canvas.drawRoundRect(0f, 0f, 960f, 540f, 24f, 24f, paint)
             paint.shader = null
-            paint.color = 0xffdbe6ed.toInt()
-            paint.textSize = h * .085f
-            canvas.drawText("telum", w * .06f, h * .19f, paint)
-            canvas.drawText(if (choices.clock24) "20:30" else "8:30", w * .81f, h * .19f, paint)
-            if (choices.music) {
-                paint.color = 0xff9fdccc.toInt()
-                canvas.drawRoundRect(w * .06f, h * .3f, w * .17f, h * .58f, 6f, 6f, paint)
-                paint.color = 0xffdbe6ed.toInt()
-                canvas.drawText("Your music", w * .2f, h * .44f, paint)
+
+            var right = 912f
+            fun topText(text: String) {
+                paint.color = Color.WHITE
+                canvas.drawText(text, right, 56f, paint)
+                right -= paint.measureText(text)
             }
-            for (i in 0..4) {
-                paint.color = colors[i]
-                val left = w * (.06f + i * .18f)
-                canvas.drawRoundRect(left, h * .69f, left + w * .16f, h * .89f, 5f, 5f, paint)
+            topText(if (choices.clock24) "20:30" else "8:30")
+            if (choices.weather) {
+                right -= 26f
+                topText(if (choices.fahrenheit) "54°" else "12°")
+                right -= 24f
+                Glyphs.draw(canvas, "partly", right, 46f, 32f, Color.WHITE)
+                right -= 16f
+            }
+            if (choices.music) {
+                val left = right - 26f - 248f
+                bar(canvas, left, 22f, 248f, 48f, withAlpha(Color.WHITE, .16f))
+                bar(canvas, left + 6f, 28f, 36f, 36f, 0xffe0a36a.toInt())
+                bar(canvas, left + 58f, 41f, 126f, 10f, withAlpha(Color.WHITE, .75f))
+                Glyphs.draw(canvas, "media-pause", left + 216f, 46f, 24f, Color.WHITE)
+            }
+
+            if (choices.watching) {
+                bar(canvas, 48f, 126f, 130f, 12f, withAlpha(Color.WHITE, .45f))
+                bar(canvas, 48f, 156f, 330f, 34f, Color.WHITE, 10f)
+                bar(canvas, 48f, 224f, 240f, 7f, withAlpha(Color.WHITE, .25f))
+                bar(canvas, 48f, 224f, 100f, 7f, Color.WHITE)
+                bar(canvas, 676f, 126f, 236f, 100f, 0xffe9a56b.toInt(), 10f)
+                paint.color = 0xfffbe3b4.toInt()
+                canvas.drawCircle(846f, 166f, 17f, paint)
+                paint.color = 0xff3d5168.toInt()
+                canvas.drawPath(hills, paint)
+            }
+
+            tiles.forEachIndexed { i, color ->
+                bar(canvas, 48f + i % HOME_COLUMNS * 177f, 290f + i / HOME_COLUMNS * 128f, 156f, 88f, color, 11f)
             }
         }
     }

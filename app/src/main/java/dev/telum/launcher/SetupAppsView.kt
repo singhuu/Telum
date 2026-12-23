@@ -45,21 +45,19 @@ class SetupAppsView(
     /** The row the side buttons and Continue return to. */
     private var lastRowKey: String? = null
 
-    private val count = label("", 17f, accent, 700)
+    private val count = label("", 20f, accent, 700).apply { gravity = Gravity.CENTER_VERTICAL }
     private val all: TextView = button("Select all") { commit(saved.selectAll()); refreshRows() }
     private val clear: TextView = button("Clear all") { commit(saved.clear()); refreshRows() }
-    private val arrange: TextView = button("Arrange apps") { toggleArrange() }
-    private val help = label("", 13f, ink, 500)
+    private val arrange: TextView = button("Reorder") { toggleArrange() }
     private val next: TextView = button("Continue") { if (saved.selected.isNotEmpty() && movingKey == null) onContinue() }
     private val exit: TextView? = onExit?.let { action -> button("Exit setup") { action() } }
     private val list = LinearLayout(context).apply { orientation = VERTICAL }
     private val scroll = ScrollView(context).apply {
         isFocusable = false
         isFillViewport = false
-        clipToPadding = false
+        isVerticalScrollBarEnabled = false
         isVerticalFadingEdgeEnabled = true
         setFadingEdgeLength(dp(32))
-        setPadding(0, dp(4), dp(4), dp(4))
         addView(list, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
@@ -69,14 +67,11 @@ class SetupAppsView(
         orientation = VERTICAL
         count.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
         val side = LinearLayout(context).apply { orientation = VERTICAL }
-        side.addView(count)
+        // As tall as an app row: the count and the buttons line up with the rows until group labels show.
+        side.addView(count, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
         listOf(all, clear, arrange).forEachIndexed { index, view ->
-            side.addView(view, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(if (index == 0) 16 else 10) })
+            side.addView(view, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(if (index == 0) 7 else 10) })
         }
-        side.addView(View(context), LayoutParams(1, 0, 1f))
-        side.addView(help)
-        side.addView(label("Apps you leave out stay installed. Find them in Control centre › Telum › Hidden apps.", 11f, muted)
-            .apply { setPadding(0, dp(8), 0, 0) })
         val body = LinearLayout(context).apply { orientation = HORIZONTAL }
         body.addView(side, LayoutParams(dp(240), LayoutParams.MATCH_PARENT))
         body.addView(scroll, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(36) })
@@ -223,14 +218,9 @@ class SetupAppsView(
 
     private fun refreshRows() {
         val chosen = saved.selected.size
-        count.text = resources.getQuantityString(R.plurals.setup_apps_selected, names.size, chosen, names.size)
-        help.text = when {
-            movingKey != null -> "Up and Down move it. OK places it. Back cancels."
-            arranging -> "Press OK on an app to pick it up. The first five fill Home's top row."
-            chosen == 0 -> "Select at least one app to continue."
-            else -> "Press OK to add or remove an app."
-        }
-        arrange.text = if (arranging) "Done arranging" else "Arrange apps"
+        count.text = resources.getString(R.string.setup_apps_count, chosen, names.size)
+        count.contentDescription = resources.getQuantityString(R.plurals.setup_apps_selected, names.size, chosen, names.size)
+        arrange.text = if (arranging) "Done" else "Reorder"
         setAvailable(all, !arranging && chosen < names.size)
         setAvailable(clear, !arranging && chosen > 0)
         setAvailable(arrange, movingKey == null && chosen > 0)
@@ -312,8 +302,8 @@ class SetupAppsView(
         isFocusable = true
         isClickable = true
         maxLines = 1
-        minWidth = dp(140)
-        setPadding(dp(22), 0, dp(22), 0)
+        minWidth = dp(120)
+        setPadding(dp(24), 0, dp(24), 0)
         setOnClickListener { action() }
         setOnFocusChangeListener { _, _ -> paintButton(this) }
         accessibilityDelegate = object : View.AccessibilityDelegate() {
@@ -335,7 +325,7 @@ class SetupAppsView(
             ellipsize = TextUtils.TruncateAt.END
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        private val state = label("", 12f, accent, 700).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+        private val state = label("", 24f, accent, 700).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
         private val tick by lazy(LazyThreadSafetyMode.NONE) { symbol(R.drawable.symbol_check_circle, accent) }
         private val ring by lazy(LazyThreadSafetyMode.NONE) { symbol(R.drawable.symbol_circle, Color.rgb(108, 122, 143)) }
         private val badge by lazy(LazyThreadSafetyMode.NONE) { panel(accent, radius = 14) }
@@ -370,7 +360,7 @@ class SetupAppsView(
         fun refresh(index: Int) {
             val selected = key in saved.selected
             val moving = key == movingKey
-            mark.text = when { moving -> "↕"; arranging -> "${index + 1}"; else -> "" }
+            mark.text = if (arranging) "${index + 1}" else ""
             val markBg = when {
                 arranging -> badge
                 selected -> tick
@@ -378,7 +368,8 @@ class SetupAppsView(
             }
             if (mark.background !== markBg) mark.background = markBg
             name.setTextColor(if (selected || arranging) ink else muted)
-            state.text = if (moving) "Moving" else ""
+            state.text = if (moving || (arranging && hasFocus())) "↕" else ""
+            state.setTextColor(if (moving) accent else muted)
             when {
                 moving -> {
                     stylePanel(rowPanel, Color.rgb(32, 70, 66), accent)

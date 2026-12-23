@@ -23,12 +23,15 @@ The behavior checks run on the Java virtual machine. They examine the idle timer
 - On a new installation, the intro plays. OK, Back, or an arrow skips it. The volume buttons do not skip it. With **Motion** set to **Reduced**, the intro is shorter.
 - A device without OpenGL ES 3.0 starts setup without the intro.
 - The welcome screen shows **Next** after four seconds. Before that, buttons do nothing.
-- **Your apps** lists the installed apps. Select apps, arrange them, and cancel a move with Back. Restart Telum. The selection stays. With no app selected, **Continue** does not operate.
-- **Your style** shows **Recommended** on the left and **Light** on the right. **Recommended** is selected. No location is set. Each button label is on one line.
+- **Choose your apps** lists the installed apps. Select apps. Then select **Reorder**, move an app, and cancel a move with Back. Restart Telum. The selection stays. With no app selected, **Continue** does not operate.
+- After you select **Reorder**, each app shows its position. The highlighted app shows **↕**.
+- **Choose a style** shows **Recommended** on the left and **Light** on the right. Each card shows a picture of its home screen. **Recommended** has the tick. No location is set. Each button label is on one line.
 - **Light** turns off the optional integrations. **Recommended** turns them on only when setup is complete.
-- Examine each row of **Customize**. Change the font on the last row.
+- Examine each row of **Customise**. Change the font on the last row.
+- Set **Music controls** to off. **Music idle display** and **Artist photos** do not show. Set **Weather** to off. **Temperature** does not show.
 - Examine Back, an interrupted setup, refused permissions, and the return from notification settings. A refused permission or no weather city does not stop the setup.
-- In **Final touches**, allow TV listings access. Each selected app that shares rows offers its own row choice.
+- In **Final touches**, select **Music controls**. On SHIELD TV, a dialog shows the path. **Open Settings** opens the Android settings. A device with a direct screen opens that screen immediately.
+- In **Final touches**, allow TV listings access. **Live Activities** shows **Checking…**, then **Connected**. Each selected app that shares rows offers its own row choice.
 - In the city dialog, the Enter key closes the keyboard. With an empty field, it moves to **Cancel**.
 - The closing screen shows **Enter Telum** after four seconds. Home then shows.
 
