@@ -250,7 +250,8 @@ class SetupList(
             pill.set(-grow, pillY.value - grow, width + grow, pillY.value + pillH.value + grow)
             paint.color = withAlpha(Color.BLACK, .22f * show * lift.value.coerceIn(0f, 1f))
             canvas.drawRoundRect(pill.left + grow, pill.top + 3 * grow, pill.right - grow, pill.bottom + 2 * grow, dp(14).toFloat(), dp(14).toFloat(), paint)
-            paint.color = withAlpha(Color.WHITE, show)
+            // Mint while it holds an app.
+            paint.color = withAlpha(lerpColor(Color.WHITE, MINT, lift.value.coerceIn(0f, 1f)), show)
             canvas.drawRoundRect(pill, dp(13).toFloat(), dp(13).toFloat(), paint)
         }
     }
@@ -329,7 +330,7 @@ class SetupList(
         }
 
         private fun bindValue() {
-            value.text = if (row.steps && isFocused && row.value.isNotEmpty()) "‹  ${row.value}  ›" else row.value
+            value.text = if (row.steps && isFocused && row.value.isNotEmpty()) "‹ ${row.value} ›" else row.value
             value.visibility = if (row.value.isEmpty()) GONE else VISIBLE
         }
 
@@ -418,7 +419,7 @@ class SetupList(
             val w = width.toFloat()
             val h = height.toFloat()
             val on = at.value.coerceIn(0f, 1f)
-            paint.color = lerpColor(lerpColor(0x38FFFFFF, 0x38000000, near), lerpColor(MINT, MINT_DARK, near), on)
+            paint.color = lerpColor(lerpColor(0x47FFFFFF, 0x66000000, near), lerpColor(MINT, MINT_DARK, near), on)
             canvas.drawRoundRect(0f, 0f, w, h, h / 2f, h / 2f, paint)
             paint.color = lerpColor(Color.WHITE, lerpColor(DARK, Color.WHITE, near), on)
             canvas.drawCircle(h / 2f + (w - h) * at.value, h / 2f, h / 2f - 2.5f * density, paint)

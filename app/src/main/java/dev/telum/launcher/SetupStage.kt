@@ -45,6 +45,8 @@ data class SetupScene(
     val apps: List<AppEntry> = emptyList(),
     /** Key of the highlighted app. */
     val focus: String? = null,
+    /** How many tiles come before the highlighted app, for one without a tile. */
+    val place: Int = 0,
     val moving: Boolean = false,
     val shot: SetupShot = SetupShot.HOME,
     /** Shows the sample track in place of the highlighted app. */
@@ -266,7 +268,7 @@ class SetupStage(context: Context) : View(context) {
         val shown = if (tourIndex >= 0) scene.apps.getOrNull(tourIndex) else scene.apps.firstOrNull { it.key == scene.focus }
         layOut(shown, full)
 
-        val row = scene.apps.indexOf(shown).let { if (it < 0) 0 else it / HOME_COLUMNS }
+        val row = (if (shown == null) minOf(scene.place, scene.apps.lastIndex) else scene.apps.indexOf(shown)).coerceAtLeast(0) / HOME_COLUMNS
         scroll.target = if (row == 0) 0f else ROW0 + row * PITCH - BROWSE_ROW_Y
         top.target = if (row == 0) 1f else 0f
 
@@ -418,6 +420,9 @@ class SetupStage(context: Context) : View(context) {
         cv.drawCircle(cx, cy, r, blobPaint)
     }
 
+    /** A shader also takes the paint's own alpha, which the last thing drawn has left behind. */
+    private fun shade(shader: Shader) { fill.shader = shader; fill.alpha = 255 }
+
     /** The dark room around the small Home, lit by its colours. */
     private fun drawRoom(cv: Canvas, mood: Mood) {
         val w = width.toFloat()
@@ -426,7 +431,7 @@ class SetupStage(context: Context) : View(context) {
         drawBlob(cv, w * .70f, h * .44f, w * .56f, mood.a, .42f)
         drawBlob(cv, w * .98f, h * .86f, w * .46f, mood.b, .34f)
         drawBlob(cv, w * .02f, h * 1.04f, w * .38f, mood.c, .30f)
-        fill.shader = grain
+        shade(grain)
         cv.drawRect(0f, 0f, w, h, fill)
         fill.shader = null
     }
@@ -449,6 +454,8 @@ class SetupStage(context: Context) : View(context) {
             cv.drawBitmap(artist, null, rf, pic)
             pic.alpha = 255
         }
+        // As light as Home's, which also take their strength from the dimming above.
+        fill.color = withAlpha(Color.BLACK, .12f + .38f * (1f - top.value.coerceIn(0f, 1f)))
         for (s in arrayOf(leftScrim, bottomScrim)) { fill.shader = s; cv.drawRect(0f, 0f, W, FLOOR, fill) }
         fill.shader = topScrim
         cv.drawRect(0f, 0f, W, 110f, fill)
@@ -526,6 +533,12 @@ class SetupStage(context: Context) : View(context) {
         cv.drawRoundRect(rf, RADIUS, RADIUS, stroke)
         stroke.shader = null
         stroke.alpha = 255
+        if (up > .01f) {
+            stroke.color = withAlpha(SetupList.MINT, alpha * up.coerceAtMost(1f))
+            stroke.strokeWidth = 4f
+            rf.inset(-4f, -4f)
+            cv.drawRoundRect(rf, RADIUS + 4f, RADIUS + 4f, stroke)
+        }
         cv.restore()
         val name = maxOf(names.value, f).coerceIn(0f, 1f)
         if (name > .02f) {
@@ -612,9 +625,11 @@ class SetupStage(context: Context) : View(context) {
             cv.drawBitmap(card, null, rf, pic)
         } else {
             // A real title, without its picture: setup downloads nothing.
-            fill.color = withAlpha(lerpColor(moodTo.base, Color.WHITE, .16f), alpha)
+            shade(LinearGradient(rf.left, rf.top, rf.right, rf.bottom, withAlpha(lerpColor(moodTo.a, Color.WHITE, .34f), alpha),
+                withAlpha(lerpColor(moodTo.b, Color.BLACK, .22f), alpha), Shader.TileMode.CLAMP))
             cv.drawRoundRect(rf, 10f, 10f, fill)
-            Glyphs.draw(cv, "play", rf.centerX(), rf.centerY(), 40f, withAlpha(Color.WHITE, .7f * alpha))
+            fill.shader = null
+            Glyphs.draw(cv, "play", rf.centerX(), rf.centerY(), 44f, withAlpha(Color.WHITE, .92f * alpha))
         }
         pic.alpha = 255
     }

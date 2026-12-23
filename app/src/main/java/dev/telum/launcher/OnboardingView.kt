@@ -99,10 +99,12 @@ class OnboardingView(
         panel.clipToPadding = false
         page.clipChildren = false
         panel.setPadding(0, dp(40), 0, dp(40))
-        page.addView(panel, LayoutParams(dp(310), LayoutParams.MATCH_PARENT).apply { marginStart = dp(34) })
+        page.addView(panel, LayoutParams(dp(318), LayoutParams.MATCH_PARENT).apply { marginStart = dp(34) })
         page.addView(caption, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addView(page, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         cover.gravity = Gravity.CENTER
+        // The title's glow is taller than the title.
+        cover.clipChildren = false
         addView(cover, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         stage.show(SetupScene(choices))
         if (showIntro) {
@@ -321,15 +323,19 @@ class OnboardingView(
         return super.dispatchKeyEvent(event)
     }
 
-    /** The list and its buttons are one loop: Up from the first row reaches the button below the last. */
+    /**
+     * The list and its buttons are one loop: Up from the first row reaches the button below the last.
+     * The apps have nothing for Right to change, so there it skips to the button, and Left comes back.
+     */
     private fun arrow(list: SetupList, key: Int) {
         val button = buttons.indexOfFirst { it.isFocused }
         val first = buttons.firstOrNull { it.isEnabled }
         when (key) {
             KeyEvent.KEYCODE_DPAD_UP -> if (button >= 0) list.focusEdge(last = true) else if (!list.advance(-1)) first?.requestFocus()
             KeyEvent.KEYCODE_DPAD_DOWN -> if (button < 0 && !list.advance(1)) first?.requestFocus()
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (button > 0) buttons[button - 1].takeIf { it.isEnabled }?.requestFocus() else if (button < 0) list.change(-1)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (button >= 0) buttons.getOrNull(button + 1)?.requestFocus() else list.change(1)
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (button < 0) list.change(-1)
+                else if (buttons.getOrNull(button - 1)?.takeIf { it.isEnabled }?.requestFocus() != true && step == APPS) list.focusRow(list.current)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (button >= 0) buttons.getOrNull(button + 1)?.requestFocus() else if (step == APPS) first?.requestFocus() else list.change(1)
         }
     }
 
@@ -450,7 +456,7 @@ class OnboardingView(
         noted = text
         caption.animate().cancel()
         caption.animate().alpha(0f).setDuration(if (caption.text.isEmpty()) 0L else 90L).withEndAction {
-            label(caption, text, 14f, muted, 600)
+            label(caption, text, 15f, 0xD9FFFFFF.toInt(), 600)
             caption.animate().alpha(1f).setDuration(180L).start()
         }.start()
     }
@@ -458,9 +464,8 @@ class OnboardingView(
     /** What the small Home shows for the highlighted row, or for a button without one. */
     private fun showScene(key: String?) {
         note(when {
-            moving != null -> "OK to place"
-            step == APPS && key != null && key != "all" -> "Hold OK to move"
-            choices.artistPhotos && (key == "photos" || key == "connectMusic") -> "Artist names are sent to TheAudioDB."
+            step == APPS && moving == null && canMove(key) -> "Hold OK to move"
+            choices.artistPhotos && (key == "photos" || key == "connectMusic") -> "Artist photos send names to TheAudioDB."
             else -> ""
         })
         val apps = chosenApps()
@@ -468,7 +473,7 @@ class OnboardingView(
         val home = SetupScene(choices, apps, video)
         val track = home.copy(playing = true, focus = apps.take(HOME_COLUMNS).firstOrNull { AppSupport.isMusic(it.pkg) }?.key)
         stage.show(when (step) {
-            APPS -> home.copy(focus = if (key == null || key == "all") apps.firstOrNull()?.key else key, moving = moving != null, music = 0f, watching = 0f)
+            APPS -> home.copy(focus = if (key == null || key == "all") apps.firstOrNull()?.key else key, place = placeOf(key), moving = moving != null, music = 0f, watching = 0f)
             STYLE -> when (key) {
                 "recommended" -> SetupScene(SetupChoices.RECOMMENDED, apps, video, tourMs = 2600L)
                 "light" -> SetupScene(SetupChoices.LIGHT, apps, video)
@@ -480,7 +485,7 @@ class OnboardingView(
                 "music" -> track.copy(controls = choices.music, playing = choices.music)
                 "weather", "units" -> home.copy(shot = SetupShot.FORECAST, watching = 0f)
                 "clock" -> home.copy(shot = SetupShot.BAR)
-                "idle" -> home.copy(idle = choices.musicIdle)
+                "idle" -> track.copy(idle = choices.musicIdle)
                 "photos" -> track
                 "names" -> home.copy(shot = SetupShot.TILES)
                 "font" -> home.copy(shot = SetupShot.TITLE)
@@ -499,6 +504,12 @@ class OnboardingView(
 
     private fun chosenApps(): List<AppEntry> = selection?.selected.orEmpty().let { chosen -> entriesInOrder().filter { it.key in chosen } }
 
+    /** Moving shows on Home only for a chosen app with another to pass. */
+    private fun canMove(key: String?) = selection?.selected.orEmpty().let { key in it && it.size > 1 }
+
+    /** How many tiles come before the app: an app that isn't chosen has no tile of its own. */
+    private fun placeOf(key: String?) = selection?.let { draft -> draft.order.takeWhile { it != key }.count { it in draft.selected } } ?: 0
+
     private fun appRows(): List<SetupRow> {
         val draft = selection!!
         val all = entriesInOrder()
@@ -509,9 +520,12 @@ class OnboardingView(
             choose(if (whole) draft.clear() else draft.selectAll())
         }) + all.mapIndexed { i, app ->
             val on = app.key in draft.selected
-            SetupRow(app.key, app.label, if (app.key == moving) "${app.label}. Position ${i + 1} of ${all.size}. Moving. Press OK to place, or Back to cancel."
-                else "${app.label}. ${if (on) "Selected. Press OK to remove." else "Not selected. Press OK to add."} Hold OK to move.",
-                ticked = on, hold = { pickUp(app.key) }) { choose(selection!!.toggle(app.key)) }
+            val held = app.key == moving
+            val movable = canMove(app.key)
+            SetupRow(app.key, app.label, if (held) "${app.label}. Position ${i + 1} of ${all.size}. Moving. Press OK to place, or Back to cancel."
+                else "${app.label}. ${if (on) "Selected. Press OK to remove." else "Not selected. Press OK to add."}${if (movable) " Hold OK to move." else ""}",
+                if (held) "OK to place" else "", ticked = on, done = if (held) false else null,
+                hold = if (movable) { { pickUp(app.key) } } else null) { choose(selection!!.toggle(app.key)) }
         }
     }
 
