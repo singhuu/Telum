@@ -12,6 +12,7 @@ val behaviorChecks = listOf(
     "PhotoFitCheck",
     "AppsLoadPolicyCheck",
     "ContentProjectionCheck",
+    "PlexCheck",
 )
 behaviorChecks.forEach { checkName ->
     tasks.register<JavaExec>(checkName.replaceFirstChar { it.lowercase() }) {
@@ -77,4 +78,9 @@ android {
         // Stored uncompressed so Typeface can map the bundled fonts instead of copying them.
         noCompress += "ttf"
     }
+}
+
+dependencies {
+    // Checks run on the JVM, which lacks the JSON classes Android has built in. The app ships no libraries.
+    testImplementation("org.json:json:20261213")
 }

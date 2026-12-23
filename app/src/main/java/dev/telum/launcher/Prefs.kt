@@ -2,8 +2,9 @@ package dev.telum.launcher
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.util.UUID
 
-/** Everything Telum remembers. Stored locally; never synced or sent anywhere. */
+/** Everything Telum remembers. Stored locally and never synced; only a feature that is on sends what it needs. */
 class Prefs(context: Context) {
     private val sp: SharedPreferences = context.getSharedPreferences("telum", Context.MODE_PRIVATE)
 
@@ -161,6 +162,16 @@ class Prefs(context: Context) {
     var watchingOn: Boolean
         get() = sp.getBoolean("watching", false)
         set(v) = sp.edit().putBoolean("watching", v).apply()
+
+    /** The linked Plex account's token, or null. Sent only to Plex. */
+    var plexToken: String?
+        get() = sp.getString("plexToken", null)
+        set(v) = sp.edit().putString("plexToken", v).apply()
+
+    /** The random id Plex knows this Telum by. Created when Plex is first used. */
+    val plexClient: String
+        get() = sp.getString("plexClient", null)
+            ?: UUID.randomUUID().toString().also { sp.edit().putString("plexClient", it).apply() }
 
     /** Music controls, once notification access is granted. */
     var musicOn: Boolean

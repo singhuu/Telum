@@ -32,6 +32,8 @@ Weather data by [Open-Meteo](https://open-meteo.com/), under [CC BY 4.0](https:/
 
 Optional artist photos and data come from [TheAudioDB](https://www.theaudiodb.com/). App icons and banners come from the installed apps. Programme artwork comes from the addresses that the apps publish. Telum does not contain streaming posters or a music catalogue.
 
+The optional Plex link reads titles and posters from your own Plex Media Server. Plex is a trademark of Plex, Inc. Telum has no relation with Plex, Inc.
+
 ## README pictures
 
 The pictures in `docs/images/` are screenshots of Telum on a SHIELD TV. They show app banners from the installed apps. `content.png` contains a frame of *Big Buck Bunny*, © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). `home.jpg` and `music-dim.png` contain a photo of Claude Debussy by Atelier Nadar, about 1908, which is in the public domain. Small album art from Spotify shows in the music control of `content.png` and `tile-menu.png`.

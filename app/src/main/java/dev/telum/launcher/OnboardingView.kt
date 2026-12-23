@@ -26,8 +26,10 @@ class OnboardingView(
     interface Host {
         fun musicReady(): Boolean
         fun watchingReady(): Boolean
+        fun plexLinked(): Boolean
         fun connectMusic()
         fun connectWatching()
+        fun linkPlex()
         fun chooseCity()
         fun retryApps()
         fun previewActivities(result: (Map<String, List<Shelf>>) -> Unit)
@@ -615,7 +617,12 @@ class OnboardingView(
             val value = if (!ready) "Allow access" else if (found == null) "Checking…" else "Connected"
             rows += SetupRow("connectWatching", "Live Activities", "Live Activities. $value. Allow TV listings access to see what you're watching on Home. " +
                 "What appears depends on each app. Press OK to change.", value, "play", done = ready) { host.connectWatching() }
-            if (found != null) for (app in sharingApps(found)) rows += activityRow(app, found.getValue(app.pkg))
+            if (found != null) {
+                for (app in topRow()) {
+                    found[app.pkg]?.takeIf { it.isNotEmpty() }?.let { rows += activityRow(app, it) }
+                    if (app.pkg == PLEX_APP) rows += plexRow()
+                }
+            }
         }
         if (choices.weather) {
             val value = city().ifBlank { "Choose city" }
@@ -643,7 +650,17 @@ class OnboardingView(
     }
 
     /** Home shows Live Activities for the apps in its top row, so only these have a choice. */
-    private fun sharingApps(found: Map<String, List<Shelf>>) = chosenApps().take(HOME_COLUMNS).distinctBy { it.pkg }.filter { !found[it.pkg].isNullOrEmpty() }
+    private fun sharingApps(found: Map<String, List<Shelf>>) = topRow().filter { !found[it.pkg].isNullOrEmpty() }
+
+    private fun topRow() = chosenApps().take(HOME_COLUMNS).distinctBy { it.pkg }
+
+    /** The Plex app shares only recommendations. What you're watching comes from the account. */
+    private fun plexRow(): SetupRow {
+        val linked = host.plexLinked()
+        return SetupRow("plex", "Plex account", if (linked) "Plex account. Linked. Home shows what you're watching on Plex."
+            else "Plex account. Link. Press OK to link your Plex account and see what you're watching.",
+            if (linked) "Linked" else "Link", child = true, done = linked) { host.linkPlex() }
+    }
 
     private fun rowChoice(pkg: String, shared: List<Shelf>) = prefs.setupRowChoice(pkg) ?: if (shared.any { it.progress }) "auto" else "off"
 
@@ -672,11 +689,17 @@ class OnboardingView(
             else -> {
                 val sharing = sharingApps(found ?: return scene)
                 // What is really there to continue, once it is known; the sample without any.
-                val app = sharing.firstOrNull { key == "row:${it.pkg}" } ?: sharing.firstOrNull { shelfOf(it, found) != null } ?: return scene
+                val app = sharing.firstOrNull { key == "row:${it.pkg}" || key == "plex" && it.pkg == PLEX_APP } ?: sharing.firstOrNull { shelfOf(it, found) != null } ?: return scene
                 val shelf = shelfOf(app, found)
                 scene.copy(focus = app.key, shelf = shelf, watching = if (shelf == null) 0f else 1f)
             }
         }
+    }
+
+    /** Reads each app's rows again, once a Plex account is linked. */
+    fun activitiesChanged() = host.previewActivities { result ->
+        shelves = result
+        refreshConnections()
     }
 
     /** The row of [app] that Home would show, as Content.shelfFor picks it. */

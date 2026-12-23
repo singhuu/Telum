@@ -2,6 +2,10 @@
 
 The release workflow copies the section of each version into its release notes. Add a section before you push the version tag.
 
+## Unreleased
+
+- Live Activities for Plex. Link your Plex account in setup or in **Control centre** › **Telum** to see the titles to continue from your Plex Media Server.
+
 ## 0.1.0
 
 The first public release.

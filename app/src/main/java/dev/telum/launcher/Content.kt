@@ -108,16 +108,39 @@ class Programme(
 }
 
 /** A row of programmes from one app, under the app's own name for it. */
-class Shelf(val pkg: String, val name: String, val items: List<Programme>) {
-    /** True when the row carries viewing progress: real continue watching. */
-    val progress: Boolean = items.any { it.hasProgress }
+class Shelf(
+    val pkg: String,
+    val name: String,
+    val items: List<Programme>,
+    /** True when the row is real continue watching: it carries viewing progress, or its source says so. */
+    val progress: Boolean = items.any { it.hasProgress },
+) {
     val portrait: Boolean = items.count { it.portrait } * 2 > items.size
+}
+
+/** The name of every app's Watch Next row. */
+private const val CONTINUE_WATCHING = "Continue watching"
+
+/** Episode line such as "S1 E3 · The long way home", or empty. */
+internal fun episodeDetail(season: String?, episode: String?, title: String?): String {
+    val number = listOfNotNull(season?.let { "S$it" }, episode?.let { "E$it" }).joinToString(" ")
+    return listOf(number, title ?: "").filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+/**
+ * Puts what the user is watching on their Plex servers first among Plex's rows, in place of any
+ * Continue watching the Plex app published itself.
+ */
+internal fun withPlex(rows: Map<String, List<Shelf>>, items: List<Programme>): Map<String, List<Shelf>> {
+    if (items.isEmpty()) return rows
+    val published = rows[PLEX_APP].orEmpty().filter { it.name != CONTINUE_WATCHING }
+    return rows + (PLEX_APP to listOf(Shelf(PLEX_APP, CONTINUE_WATCHING, items, progress = true)) + published)
 }
 
 /**
  * Reads what other apps publish to the TV provider (Watch Next and their preview channels) and
  * loads the artwork. Needs the user's "read TV listings" permission. Queries and downloads run on background threads, and only while
- * Telum is in front. Nothing is written to the provider.
+ * Telum is in front. Nothing is written to the provider. With a linked account, [plex] adds Plex's row.
  */
 class Content(private val context: Context, private val prefs: Prefs) {
 
@@ -151,9 +174,13 @@ class Content(private val context: Context, private val prefs: Prefs) {
     /** The feature is on and Android still allows it. Cheap: safe to call every frame. */
     val enabled: Boolean get() = prefs.watchingOn && granted
 
-    /** Rows by package, in the provider's order. */
+    val plex = Plex(prefs)
+
+    /** Rows by package, in the provider's order, with Plex's own row merged in. */
     @Volatile var shelves: Map<String, List<Shelf>> = emptyMap()
         private set
+    /** The provider's rows alone. Plex answers in its own time, so each side keeps its last result. */
+    private var published: Map<String, List<Shelf>> = emptyMap()
 
     private var querying = false
     private var queued = false
@@ -189,6 +216,27 @@ class Content(private val context: Context, private val prefs: Prefs) {
             } catch (_: Exception) {}
         }
         refresh()
+        // Only here, not when the provider changes: a return to Home is when the user has watched something.
+        plex.refresh { if (plex.status == PlexStatus.NOT_LINKED) plexUnlinked() else publish() }
+    }
+
+    private fun publish() {
+        shelves = withPlex(published, plex.items)
+        onChange?.invoke()
+    }
+
+    /** Unlinks Plex, then says whether Plex signed Telum out too. */
+    fun unlinkPlex(done: (Boolean) -> Unit) {
+        plex.unlink(done)
+        plexUnlinked()
+    }
+
+    /** Drops Plex's row and posters. Work under way is dropped with them, so the provider is read again. */
+    private fun plexUnlinked() {
+        invalidateWork()
+        dropArtwork()
+        publish()
+        refresh()
     }
 
     fun stop() {
@@ -215,7 +263,13 @@ class Content(private val context: Context, private val prefs: Prefs) {
     fun clear() {
         invalidateWork()
         stopObserving()
+        plex.clear()
+        published = emptyMap()
         shelves = emptyMap()
+        dropArtwork()
+    }
+
+    private fun dropArtwork() {
         memory.evictAll()
         glows.evictAll()
         photos.evictAll()
@@ -226,6 +280,7 @@ class Content(private val context: Context, private val prefs: Prefs) {
 
     private fun invalidateWork() {
         generation.incrementAndGet()
+        plex.stop()
         querying = false
         queued = false
         loading.clear()
@@ -254,8 +309,8 @@ class Content(private val context: Context, private val prefs: Prefs) {
                 if (generation.get() != epoch || !visible || !enabled) return@post
                 querying = false
                 if (read != null) {
-                    shelves = read
-                    onChange?.invoke()
+                    published = read
+                    publish()
                 }
                 if (queued) { queued = false; refresh() }
             }
@@ -264,15 +319,19 @@ class Content(private val context: Context, private val prefs: Prefs) {
 
     /**
      * One read for setup, which offers each app's rows before Live Activities is switched on.
-     * Needs only the permission. Loads no artwork and keeps nothing.
+     * Needs only the permission. Loads no artwork and keeps nothing. A linked Plex account's row can
+     * come later than the others, with another call to [result].
      */
     fun preview(result: (Map<String, List<Shelf>>) -> Unit) {
         granted = checkPermission()
         if (!granted) { result(emptyMap()); return }
+        var rows: Map<String, List<Shelf>>? = null
+        fun tell() { rows?.let { result(withPlex(it, plex.items)) } }
+        plex.refresh { tell() }
         try {
             io.execute {
                 val read = try { read() } catch (_: Exception) { null }
-                main.post { result(read ?: emptyMap()) }
+                main.post { rows = read ?: emptyMap(); tell() }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {} // closed with the activity
     }
@@ -316,7 +375,7 @@ class Content(private val context: Context, private val prefs: Prefs) {
             }
         }
         for ((pkg, items) in next.sortedByDescending { it.first }.map { it.second }.groupBy({ it.first }, { it.second })) {
-            out.getOrPut(pkg) { ArrayList() } += Shelf(pkg, "Continue watching", items)
+            out.getOrPut(pkg) { ArrayList() } += Shelf(pkg, CONTINUE_WATCHING, items)
         }
 
         // Preview channels, by their own names.
@@ -366,10 +425,6 @@ class Content(private val context: Context, private val prefs: Prefs) {
 
     private fun programme(c: Cursor, cols: ProgrammeColumns, key: String): Programme? {
         val title = c.str(cols.title)?.takeIf { it.isNotBlank() } ?: return null
-        val season = c.str(cols.season)
-        val episode = c.str(cols.episode)
-        val number = listOfNotNull(season?.let { "S$it" }, episode?.let { "E$it" }).joinToString(" ")
-        val detail = listOf(number, c.str(cols.episodeTitle) ?: "").filter { it.isNotBlank() }.joinToString(" · ")
         val poster = c.str(cols.poster)
         val art = poster ?: c.str(cols.thumb)
         // 4 is 2:3 and 5 the movie-poster shape; Stremio sends posters.
@@ -377,7 +432,7 @@ class Content(private val context: Context, private val prefs: Prefs) {
         return Programme(
             key = key,
             title = title,
-            detail = detail,
+            detail = episodeDetail(c.str(cols.season), c.str(cols.episode), c.str(cols.episodeTitle)),
             position = c.long(cols.position) ?: 0L,
             duration = c.long(cols.duration) ?: 0L,
             art = art,
@@ -620,6 +675,11 @@ class Content(private val context: Context, private val prefs: Prefs) {
         c.connectTimeout = 6000
         c.readTimeout = 8000
         c.setRequestProperty("User-Agent", "Telum-TV-Launcher")
+        // A Plex server's posters need its token. Without redirects, no other address receives it.
+        plex.tokenFor(uri)?.let {
+            c.setRequestProperty("X-Plex-Token", it)
+            c.instanceFollowRedirects = false
+        }
         try {
             if (c.responseCode != 200) return null
             if (c.contentLengthLong > 6L * 1024 * 1024) return null
@@ -653,6 +713,7 @@ class Content(private val context: Context, private val prefs: Prefs) {
 
     fun close() {
         stop()
+        plex.close()
         io.shutdownNow()
         artIo.shutdownNow()
     }

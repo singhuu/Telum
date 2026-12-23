@@ -64,11 +64,33 @@ The music controls operate with each app that has an Android media session. The 
 
 **Live Activities** is off until you turn it on. With **Live Activities** on and the `android.permission.READ_TV_LISTINGS` permission, Telum reads the Watch Next rows and the preview channels of Android TV. Each app decides if it shares rows, and what each row contains. The documentation from Google describes how apps share rows. The store page of an app, or its own continue-watching list, does not show that it shares rows. [Watch Next publication](https://developer.android.com/training/tv/discovery/watch-next-add-programs), [home-screen channels](https://developer.android.com/training/tv/discovery/recommendations-channel).
 
-Telum puts the rows into groups by the app that shares them. It keeps the channel names of the app. **Automatic** selects a row that is not empty and has a playback position and a duration. You can select a different row of the app, for example recommendations. You can also turn off the row of the app. Watch Next contains the titles to continue and the next episodes from the last 30 days. Telum does not show a recommendation without progress as viewing history. `Content.kt` contains this behavior. These rows use no catalogue API of a service and no account data.
+Telum puts the rows into groups by the app that shares them. It keeps the channel names of the app. **Automatic** selects a row that is not empty and has a playback position and a duration. You can select a different row of the app, for example recommendations. You can also turn off the row of the app. Watch Next contains the titles to continue and the next episodes from the last 30 days. Telum does not show a recommendation without progress as viewing history. `Content.kt` contains this behavior. These rows use no catalogue API of a service and no account data. [Plex](#plex-continue-watching) is the one exception.
 
 The posters come from the artwork address in the shared row. HTTPS artwork uses the network and the local cache of Telum. Readable `content:` and `android.resource:` addresses use local resources. Other address types, unavailable content providers, and failed downloads can give a card without artwork. When you select a card, Telum uses the action that the app shared. The app then examines the sign-in, the subscription, the region, and the title.
 
 New app versions, settings, accounts, and regions can share different rows. A missing row does not prove an error in Telum. It also does not prove that a subscription makes a row show. TV listings access lets Telum read the shared rows. It cannot make an app share more content. Notification access for music controls is a different setting. It does not give access to streaming recommendations. Artist photos are also a different feature. They are not part of the color profiles.
+
+## Plex continue watching
+
+On a SHIELD, version 2026.24.1 of the Plex app shared only recommendations with Android TV. The code of that version sends the titles to continue to a Google service. Other apps cannot read that service. Thus Telum reads the titles to continue from your Plex Media Server.
+
+This feature is off until you link your Plex account. To link it:
+
+1. Set **Live Activities** to on.
+2. Open **Control centre** › **Telum** › **Plex account**. Telum shows a code.
+3. On your phone or computer, open [plex.tv/link](https://plex.tv/link).
+4. Enter the code.
+
+Setup also has **Plex account** in **Final touches**. It shows when Plex is in the top row and you allow TV listings access.
+
+Telum then reads **Continue Watching** from each Plex Media Server of the account. It reads each time you return to Home. It does not read while another app is in front. The link sets Plex to **Automatic**, which shows this row. It also shows when only the next episodes are left. If a server does not answer, Telum keeps the last row until Telum restarts.
+
+- The server must accept secure connections. Telum does not use HTTP addresses or the Plex relay.
+- Telum shows the titles of the account that you linked. It does not show the titles of other Plex Home users.
+- Titles that Plex streams without a personal server do not show.
+- When you select a card, Telum opens the title in the Plex app at the saved position. Plex does not document this link. A new Plex version can change it.
+
+To unlink, open **Plex account** again and select **Unlink**. Telum has no relation with Plex. [Plex Media Server API](https://developer.plex.tv/pms/).
 
 ## What the checks prove
 

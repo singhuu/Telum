@@ -497,6 +497,7 @@ Open **Control centre** › **Telum**. Setup also offers these features.
 | Music controls | Set **Music controls** to on. In Android settings, give notification access to **Telum music controls**. On SHIELD TV, select **Special app access** › **Notification access** › **Telum music controls**. Start music in a music app. Then push Home. |
 | Music idle display | Music controls must be on. Set **Music idle display** to on. Play music in Spotify, YouTube Music, Amazon Music, or TuneIn. Do not touch the remote for 60 seconds. Dim album art shows. Push an arrow to show the tiles. |
 | Live Activities | Set **Live Activities** to on. Allow TV listings access when Android asks. Select the rows in **What each app shows**. Each app decides what it shares. |
+| Plex titles to continue | Set **Live Activities** to on. Open **Plex account**. Enter the code at [plex.tv/link](https://plex.tv/link). See [Plex continue watching](APPS.md#plex-continue-watching). |
 | Artist photos | Music controls must be on. Set **Artist photos** to on. Telum sends artist names to TheAudioDB. Album art shows when no photo is available. |
 | Weather | Set **Weather** to on. Select **Weather city** and find your city. Telum sends the city to Open-Meteo. |
 | Intro sound | Set **Intro sound** to on or off. |

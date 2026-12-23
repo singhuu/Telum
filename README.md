@@ -125,7 +125,7 @@ To remove Telum, first restore your previous Home app. Then uninstall Telum. See
 
 ## Privacy
 
-Telum has no account, analytics, or telemetry. Weather and artist photos are off until you turn them on. Their providers get requests only when you turn on the related feature. See [privacy](docs/PRIVACY.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+Telum has no account of its own, analytics, or telemetry. Weather, artist photos, and the Plex link are off until you turn them on. Their providers get requests only when you turn on the related feature. See [privacy](docs/PRIVACY.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Build from source
 
