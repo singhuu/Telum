@@ -23,18 +23,18 @@ The behavior checks run on the Java virtual machine. They examine the idle timer
 - On a new installation, the intro plays. OK, Back, or an arrow skips it. The volume buttons do not skip it. With **Motion** set to **Reduced**, the intro is shorter.
 - A device without OpenGL ES 3.0 starts setup without the intro.
 - The welcome screen shows **Next** after four seconds. Before that, buttons do nothing.
-- Each screen from **Choose your apps** to **Final touches** has a list on the left and a small Home on the right.
-- **Choose your apps** lists the installed apps. Remove and add an app. Its tile goes away from the small Home and comes back. Restart Telum. The selection and the order stay.
+- Each screen from **Bring over your favourites** to **Final touches** has a list on the left and a small Home on the right.
+- **Bring over your favourites** lists the installed apps. Remove and add an app. Its tile goes away from the small Home and comes back. Restart Telum. The selection and the order stay.
 - With all the apps selected, push OK on **All apps**. No app is selected, the small Home shows no tiles, and **Continue** does not operate. Push OK again. All the apps are selected.
 - Hold OK on a selected app. Its row turns light green and shows **OK to place**. When you release OK, the app is not placed.
 - Push Up or Down. The row and its tile move together. Push OK. The app stays in its new position.
-- Hold OK on an app again and move it. Push Back. The app goes back to its previous position, and **Choose your apps** stays on the screen.
+- Hold OK on an app again and move it. Push Back. The app goes back to its previous position, and **Bring over your favourites** stays on the screen.
 - Remove an app from the selection. **Hold OK to move** goes away. Hold OK on that app. It does not move. OK only selects it again.
 - Push Right on an app. **Continue** has the highlight. Push Left. The app has the highlight again.
-- **Choose a style** shows **Recommended**, **Light**, and **Customise**, from top to bottom. **Recommended** has the highlight and the tick. No location is set. Each label is on one line.
-- Move the highlight between **Recommended** and **Light**. The small Home shows the highlighted style.
-- **Light** turns off the optional integrations. **Recommended** turns them on only when setup is complete.
-- Push OK on **Recommended**. **Final touches** shows immediately. Push Back. Push OK on **Light**. The closing screen shows immediately.
+- **Choose a style** shows **Recommended**, **Minimal**, and **Customise**, from top to bottom. **Recommended** has the highlight and the tick. No location is set. Each label is on one line.
+- Move the highlight between **Recommended** and **Minimal**. The small Home shows the highlighted style.
+- **Minimal** turns off the optional integrations. **Recommended** turns them on only when setup is complete.
+- Push OK on **Recommended**. **Final touches** shows immediately. Push Back. Push OK on **Minimal**. The closing screen shows immediately.
 - Select **Customise**. Examine each row of **Features**. OK, Left, and Right change it. The small Home shows each change immediately:
   - **Background**: the background changes. With **App colours**, the highlight moves along the top row one time, and the background follows it.
   - **Motion**: the highlight moves along the top row one time.

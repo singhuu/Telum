@@ -15,14 +15,14 @@ data class SetupChoices(
     val typeface: String = "manrope",
 ) {
     val presetName: String get() = when (this) {
-        LIGHT -> "Light"
+        MINIMAL -> "Minimal"
         RECOMMENDED -> "Recommended"
         else -> "Custom"
     }
 
     companion object {
         val RECOMMENDED = SetupChoices()
-        val LIGHT = SetupChoices(wallpaper = "graphite", motion = false, watching = false,
+        val MINIMAL = SetupChoices(wallpaper = "graphite", motion = false, watching = false,
             music = false, musicIdle = false, artistPhotos = false, weather = false)
     }
 }

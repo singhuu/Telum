@@ -13,7 +13,7 @@ The intro, the intro sound, and the Home question do not use the network.
 
 ## Setup drafts
 
-Setup offers **Recommended**, with the optional integrations on, and **Light**, with them off. You can change each setting. Your apps, their order, the features, the Live Activities rows, and the city stay in a local draft until you finish setup.
+Setup offers **Recommended**, with the optional integrations on, and **Minimal**, with them off. You can change each setting. Your apps, their order, the features, the Live Activities rows, and the city stay in a local draft until you finish setup.
 
 When you do the setup again from **Control centre**, **Exit setup** deletes the draft. Some actions take effect immediately and stay:
 
