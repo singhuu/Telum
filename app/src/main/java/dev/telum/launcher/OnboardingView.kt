@@ -28,8 +28,10 @@ class OnboardingView(
     interface Host {
         fun musicReady(): Boolean
         fun watchingReady(): Boolean
+        fun plexLinked(): Boolean
         fun connectMusic()
         fun connectWatching()
+        fun linkPlex()
         fun chooseCity()
         fun retryApps()
         /** The steps to notification access on this device, for the screen Telum opens. */
@@ -593,6 +595,16 @@ class OnboardingView(
                 updateValue?.invoke(labelFor(current()))
             }
         }
+        if (entries.any { it.pkg == PLEX_APP && it.key in chosen }) option(items, "plex", "Plex account",
+            if (host.plexLinked()) "Linked" else "Link",
+            if (host.plexLinked()) "Home shows what you're watching on Plex."
+                else "Link your Plex account to see what you're watching.", indent = true) { host.linkPlex() }
+    }
+
+    /** Reads each app's rows again, once a Plex account is linked. */
+    fun activitiesChanged() = host.previewActivities { result ->
+        shelves = result
+        refreshConnections()
     }
 
     /** Local schematic only. It never fetches artwork, weather or media during setup. */

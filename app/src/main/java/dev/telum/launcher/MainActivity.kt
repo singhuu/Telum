@@ -208,6 +208,8 @@ class MainActivity : Activity(), HomeView.Host {
                 override fun connectWatching() {
                     if (!watchingReady()) requestPermissions(arrayOf(Content.PERMISSION), REQUEST_TV_LISTINGS)
                 }
+                override fun plexLinked() = content.plex.status != PlexStatus.NOT_LINKED
+                override fun linkPlex() { if (!plexLinked()) this@MainActivity.linkPlex() }
                 override fun chooseCity() = editPlace()
                 override fun retryApps() = reload()
                 override fun musicSteps() = when (musicAccessIntent().action) {
@@ -702,6 +704,7 @@ class MainActivity : Activity(), HomeView.Host {
                         }
                         PlexLink.Linked -> {
                             dialog.dismiss()
+                            onboarding?.let { it.activitiesChanged(); return@link }
                             home.toast("Plex is linked")
                             home.refreshPages()
                             content.start { home.contentChanged() }

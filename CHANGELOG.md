@@ -4,7 +4,7 @@ The release workflow copies the section of each version into its release notes. 
 
 ## Unreleased
 
-- Live Activities for Plex. Link your Plex account in **Control centre** › **Telum** to see the titles to continue from your Plex Media Server.
+- Live Activities for Plex. Link your Plex account in setup or in **Control centre** › **Telum** to see the titles to continue from your Plex Media Server.
 
 ## 0.1.0
 

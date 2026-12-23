@@ -319,15 +319,19 @@ class Content(private val context: Context, private val prefs: Prefs) {
 
     /**
      * One read for setup, which offers each app's rows before Live Activities is switched on.
-     * Needs only the permission. Loads no artwork and keeps nothing. Plex's row is the one Home last read.
+     * Needs only the permission. Loads no artwork and keeps nothing. A linked Plex account's row can
+     * come later than the others, with another call to [result].
      */
     fun preview(result: (Map<String, List<Shelf>>) -> Unit) {
         granted = checkPermission()
         if (!granted) { result(emptyMap()); return }
+        var rows: Map<String, List<Shelf>>? = null
+        fun tell() { rows?.let { result(withPlex(it, plex.items)) } }
+        plex.refresh { tell() }
         try {
             io.execute {
                 val read = try { read() } catch (_: Exception) { null }
-                main.post { result(withPlex(read ?: emptyMap(), plex.items)) }
+                main.post { rows = read ?: emptyMap(); tell() }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {} // closed with the activity
     }

@@ -170,6 +170,7 @@ class Plex(private val prefs: Prefs) {
                 prefs.plexToken = token
                 // Setup may have saved Plex's recommendations as the row to show. Linking asks for this one.
                 prefs.setRowChoice(PLEX_APP, null)
+                prefs.setSetupRowChoice(PLEX_APP, null)
             }
             update(state)
         }
