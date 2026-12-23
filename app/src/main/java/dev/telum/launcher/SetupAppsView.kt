@@ -67,7 +67,7 @@ class SetupAppsView(
         orientation = VERTICAL
         count.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
         val side = LinearLayout(context).apply { orientation = VERTICAL }
-        // The count and the buttons share the centre lines of the first four rows.
+        // As tall as an app row: the count and the buttons line up with the rows until group labels show.
         side.addView(count, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
         listOf(all, clear, arrange).forEachIndexed { index, view ->
             side.addView(view, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(if (index == 0) 7 else 10) })
